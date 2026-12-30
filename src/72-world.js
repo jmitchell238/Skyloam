@@ -2,7 +2,7 @@
 const G = { state: 'boot', chunks: new Map(), w: null, q: [], mobs: [], drops: [], shots: [], falls: [], parts: [], time: 0, dt: 0, near: [], msgs: [] };
 const getCh = (x, z) => G.chunks.get(ckey(x >> 5, z >> 5));
 function getB(x, y, z) { if (y < 0) return B.BEDROCK; if (y >= CH) return 0; const c = getCh(x, z); return c ? c.blocks[(x & 31) + (z & 31) * CS + y * LAYER] : B.BEDROCK; }
-function noteEdit(x, y, z, id) { const k = ckey(x >> 5, z >> 5); let m = G.w.edits.get(k); if (!m) G.w.edits.set(k, m = new Map()); m.set((x & 31) + (z & 31) * CS + y * LAYER, id); const c = G.chunks.get(k); if (!c) return; const i = ((x & 31) + (z & 31) * CS), mp = c.map; if (y >= mp[i * 2 + 1]) { let q = Math.min(CH - 1, y); while (q > 0 && !c.blocks[i + q * LAYER]) q--; mp[i * 2] = c.blocks[i + q * LAYER]; mp[i * 2 + 1] = q; G.topMoved = 1; } }
+function noteEdit(x, y, z, id) { const k = ckey(x >> 5, z >> 5); let m = G.w.edits.get(k); if (!m) G.w.edits.set(k, m = new Map()); m.set((x & 31) + (z & 31) * CS + y * LAYER, id); m.pk = null; const c = G.chunks.get(k); if (!c) return; const i = ((x & 31) + (z & 31) * CS), mp = c.map; if (y >= mp[i * 2 + 1]) { let q = Math.min(CH - 1, y); while (q > 0 && !c.blocks[i + q * LAYER]) q--; mp[i * 2] = c.blocks[i + q * LAYER]; mp[i * 2 + 1] = q; G.topMoved = 1; } }
 function setB(x, y, z, id) { if (y < 1 || y >= CH - 1) return; const c = getCh(x, z); if (!c) return; const i = (x & 31) + (z & 31) * CS + y * LAYER; if (c.blocks[i] === id) return; c.blocks[i] = id; noteEdit(x, y, z, id); G.q.push(x, y, z, id); }
 function flushEdits() { if (G.q.length && G.worker) { G.worker.postMessage({ t: 'edit', list: G.q }); G.q = []; } }
 const pkey = (x, y, z) => x + ',' + y + ',' + z;
@@ -48,8 +48,12 @@ const Store = {
   tx(s, m, f) { return new Promise((res, rej) => { const t = this.db.transaction(s, m), r = f(t.objectStore(s)); t.oncomplete = () => res(r && r.result); t.onerror = t.onabort = () => rej(t.error); }); },
   async put(w) { if (!this.ok) { this.mem.set(w.id, w); return true; } try { await this.tx('worlds', 'readwrite', s => s.put(w)); return true; } catch (e) { this.mem.set(w.id, w); return false; } },
   async all() { if (!this.ok) return [...this.mem.values()]; try { const l = await this.tx('worlds', 'readonly', s => s.getAll()); return l.concat([...this.mem.values()].filter(m => !l.some(q => q.id === m.id))); } catch (e) { return [...this.mem.values()]; } },
-  async del(id) { this.mem.delete(id); if (this.ok) try { await this.tx('worlds', 'readwrite', s => s.delete(id)); } catch (e) { } },
-  async kv(k, v) { try { if (v === undefined) return this.ok ? await this.tx('kv', 'readonly', s => s.get(k)) : undefined; if (this.ok) await this.tx('kv', 'readwrite', s => s.put(v, k)); } catch (e) { } },
+  async del(id) { this.mem.delete(id); if (this.ok) try { await this.tx('worlds', 'readwrite', s => s.delete(id)); await this.kv('tiles:' + id, null); } catch (e) { } },
+  async kv(k, v) { try { if (v === undefined) return this.ok ? await this.tx('kv', 'readonly', s => s.get(k)) : undefined; if (this.ok) { await this.tx('kv', 'readwrite', s => v === null ? s.delete(k) : s.put(v, k)); return true; } } catch (e) { } },
 };
-function packWorld(w) { const e = []; for (const [k, m] of w.edits) { const a = new Int32Array(m.size * 2); let i = 0; for (const [q, id] of m) { a[i++] = q; a[i++] = id; } e.push([k, a]); } const o = Object.assign({}, w, { edits: e, v: 1 }); return o; }
+function packWorld(w) { const e = []; for (const [k, m] of w.edits) { let a = m.pk; if (!a) { a = m.pk = new Int32Array(m.size * 2); let i = 0; for (const [q, id] of m) { a[i++] = q; a[i++] = id; } } e.push([k, a]); } const o = Object.assign({}, w, { edits: e, v: 1 }); if (TILES.kept === w.id) delete o.tiles; return o; }
+// The explored map is big and only for show, so it is stored on its own, less often, in one piece. Worlds from 0.1.000 carry it inside, and it moves out by itself.
+const TILES = { dirty: 0, kept: null };
+async function saveTiles() { const w = G.w; if (!w || !TILES.dirty) return; TILES.dirty = 0; const k = Object.keys(w.tiles), a = new Uint16Array(k.length * 1024); k.forEach((q, i) => a.set(w.tiles[q], i * 1024)); if (Store.ok && await Store.kv('tiles:' + w.id, { k, a })) TILES.kept = w.id; }
+async function loadTiles(w) { TILES.kept = null; TILES.dirty = 1; const m = await Store.kv('tiles:' + w.id); if (!m || !m.k) return; m.k.forEach((q, i) => { if (!w.tiles[q]) w.tiles[q] = m.a.subarray(i * 1024, i * 1024 + 1024); }); if (G.w === w) TILES.kept = w.id; }
 function unpackWorld(o) { const m = new Map(); for (const [k, a] of o.edits || []) { const q = new Map(); for (let i = 0; i < a.length; i += 2) q.set(a[i], a[i + 1]); m.set(k, q); } return Object.assign({}, o, { edits: m }); }

@@ -24,6 +24,17 @@ for (const i of mf.icons) { const b = fs.readFileSync(path.join(D, i.src)); t('i
 const cameFromHub = vm.runInNewContext(rd('site/app.js').match(/function cameFromHub[^\n]+/)[0] + ';cameFromHub', { URLSearchParams });
 t('hub: from address', cameFromHub('', '?from=hub', null)); t('hub: from the hub page', cameFromHub('https://jmitchell238.github.io/arcade-hub/', '', null)); t('hub: remembered', cameFromHub('', '', '1')); t('hub: opened directly', !cameFromHub('', '', null)); t('hub: other site', !cameFromHub('https://example.com/arcade-hub/', '', null));
 
+// ---- frame pacing: a late or lost signal from the graphics card must never stop the game
+{
+  const code = rd('src/99-main.js'), part = code.slice(code.indexOf('const FEN ='), code.indexOf('// The longest recent pauses'));
+  const play = (signal, sec = 60) => {                                      // signal(n, age) says whether frame n's fence has come back
+    let now = 0, n = 0, longest = 0, at = 0, frames = 0; const gl = { TIMEOUT_EXPIRED: 1, clientWaitSync: f => signal(f.n, now - f.t) ? 2 : 1, deleteSync() { } }, c = vm.runInNewContext(`const R = { gl };${part};({ FEN, busy, drew(f, t) { drawn = t; if (lost < 3) FEN.push([f, t, 0]); }, size: () => FEN.length })`, { gl });
+    for (; now < sec * 1000; now += 1000 / 60) { if (c.busy(now)) continue; longest = Math.max(longest, now - at); at = now; frames++; c.drew({ n: n++, t: now }, now); } return { longest, fps: frames / sec, size: c.size() };
+  };
+  const a = play((n, age) => age > 20), b = play((n, age) => n % 300 !== 299 && age > 20), d = play(() => false), e = play((n, age) => age > 400);
+  t('pacing: steady at 60', a.fps > 58); t('pacing: a lost signal costs under 60 ms, was 4000', b.longest < 60); t('pacing: no signals at all', d.longest < 60 && d.fps > 50); t('pacing: signals 400 ms late', e.longest < 60 && e.fps > 24); t('pacing: nothing piles up', [a, b, d, e].every(q => q.size < 40));
+}
+
 // ---- service worker, run against stand-ins for the browser
 const ROOT = 'https://jmitchell238.github.io/Skyloam/';
 class Req { constructor(u, o = {}) { this.url = new URL(u.url || u, ROOT).href; this.method = 'GET'; this.mode = o.mode || 'cors'; } }
