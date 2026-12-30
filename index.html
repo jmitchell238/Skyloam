@@ -18,7 +18,7 @@
 <style>
 @font-face{font-family:Figtree;font-weight:300 900;font-display:swap;src:url(fonts/figtree-latin.woff2) format("woff2")}
 @font-face{font-family:Unbounded;font-weight:200 900;font-display:swap;src:url(fonts/unbounded-latin.woff2) format("woff2")}
-#hub{position:absolute;z-index:1;left:calc(14px + env(safe-area-inset-left,0px));top:calc(12px + env(safe-area-inset-top,0px));min-height:44px;padding:0 18px 0 14px;border-radius:13px;background:rgba(13,24,23,.6);font-weight:700}#hub:hover{background:rgba(13,24,23,.85)}
+#hub{position:absolute;z-index:1;left:calc(14px + env(safe-area-inset-left,0px));top:calc(12px + env(safe-area-inset-top,0px));min-height:44px;padding:0 18px 0 14px;border-radius:13px;background:rgba(13,24,23,.6);font-weight:700}#hub:hover{background:rgba(13,24,23,.85)}#load a{margin-top:16px;text-decoration:none}
 </style>
 <style>:root{--ink:#f6f1e4;--dim:#c9cdbf;--bg:#101b19;--glass:rgba(13,24,23,.72);--line:rgba(246,241,228,.16);--sun:#ffc24b;--sky:#9adcf5;--red:#f0604d;--s:1;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -2236,6 +2236,8 @@ const FROM_HUB = (() => { const K = 'skyloam:from-hub'; let s = null; try { s = 
     return act.call(this, a);
   };
 }
+// If the game cannot start (no WebGL 2), nobody is left stuck on that screen: the installed hub has no browser back button.
+if (FROM_HUB) new MutationObserver((m, o) => { o.disconnect(); $('#load div').insertAdjacentHTML('beforeend', `<a class="btn main c" href="${HUB}">Back to Arcade Hub</a>`); }).observe($('#load i'), { attributes: true, attributeFilter: ['hidden'] });
 if ('serviceWorker' in navigator && isSecureContext) addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(e => console.warn('offline copy unavailable', e)); });
 
 </script>

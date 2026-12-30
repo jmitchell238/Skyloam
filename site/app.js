@@ -12,4 +12,6 @@ const FROM_HUB = (() => { const K = 'skyloam:from-hub'; let s = null; try { s = 
     return act.call(this, a);
   };
 }
+// If the game cannot start (no WebGL 2), nobody is left stuck on that screen: the installed hub has no browser back button.
+if (FROM_HUB) new MutationObserver((m, o) => { o.disconnect(); $('#load div').insertAdjacentHTML('beforeend', `<a class="btn main c" href="${HUB}">Back to Arcade Hub</a>`); }).observe($('#load i'), { attributes: true, attributeFilter: ['hidden'] });
 if ('serviceWorker' in navigator && isSecureContext) addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(e => console.warn('offline copy unavailable', e)); });

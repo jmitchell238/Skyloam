@@ -2,7 +2,7 @@
 
 A 3D block-building game that runs in the browser. Mine, craft, build, farm and explore sixteen regions with villages, ruins, deep caves and islands in the sky.
 
-Play at https://jmitchell238.github.io/skyloam/
+Play at https://jmitchell238.github.io/Skyloam/
 
 You can install it as an app from the browser (Add to Home Screen on iPhone and iPad). After the first visit it also opens with no connection.
 

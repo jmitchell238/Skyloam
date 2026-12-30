@@ -17,7 +17,7 @@ t('no paths from the site root', !/(?:src|href)="\//.test(page));
 for (const m of page.matchAll(/(?:href="|url\()((?:icons|fonts|js)\/[\w./-]+|manifest\.webmanifest)/g)) t('exists: ' + m[1], has(m[1]));
 
 // ---- install
-const mf = JSON.parse(rd('manifest.webmanifest')); t('manifest stays under the game folder', mf.start_url === './' && mf.scope === './' && mf.id === '/skyloam/');
+const mf = JSON.parse(rd('manifest.webmanifest')); t('manifest stays under the game folder', mf.start_url === './' && mf.scope === './' && mf.id === '/Skyloam/');
 for (const i of mf.icons) { const b = fs.readFileSync(path.join(D, i.src)); t('icon size ' + i.src, `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}` === i.sizes); } t('maskable icon', mf.icons.some(i => i.purpose === 'maskable'));
 
 // ---- hub button
@@ -25,13 +25,13 @@ const cameFromHub = vm.runInNewContext(rd('site/app.js').match(/function cameFro
 t('hub: from address', cameFromHub('', '?from=hub', null)); t('hub: from the hub page', cameFromHub('https://jmitchell238.github.io/arcade-hub/', '', null)); t('hub: remembered', cameFromHub('', '', '1')); t('hub: opened directly', !cameFromHub('', '', null)); t('hub: other site', !cameFromHub('https://example.com/arcade-hub/', '', null));
 
 // ---- service worker, run against stand-ins for the browser
-const ROOT = 'https://jmitchell238.github.io/skyloam/';
+const ROOT = 'https://jmitchell238.github.io/Skyloam/';
 class Req { constructor(u, o = {}) { this.url = new URL(u.url || u, ROOT).href; this.method = 'GET'; this.mode = o.mode || 'cors'; } }
 class Res { constructor(b, ok = true) { this.b = b; this.ok = ok; } clone() { return new Res(this.b, this.ok); } }
 function world() {
   const store = new Map(), on = {}, net = { up: true, slow: false, tag: 'v1', n: 0 }, strip = u => u.split('?')[0], key = u => new URL(u.url || u, ROOT).href;
   const cache = n => { if (!store.has(n)) store.set(n, new Map()); const m = store.get(n); return { match: async (r, o) => m.get(o && o.ignoreSearch ? strip(key(r)) : key(r)), put: async (r, v) => { m.set(key(r), v); }, addAll: async L => { const got = await Promise.all(L.map(r => ctx.fetch(r))); if (got.some(r => !r.ok)) throw new Error('add'); L.forEach((r, i) => m.set(key(r), got[i])); } }; };
-  const ctx = { Request: Req, URL, Promise, console, setTimeout: (f, ms, v) => setTimeout(f, ms / 100, v), caches: { open: async n => cache(n), keys: async () => [...store.keys()], delete: async n => store.delete(n) }, fetch: async r => { net.n++; if (!net.up) throw new Error('offline'); if (net.slow) await new Promise(q => setTimeout(q, 300)); const f = new URL(r.url).pathname.replace('/skyloam/', ''); return new Res(net.tag + ':' + f, f === '' || has(f)); } };
+  const ctx = { Request: Req, URL, Promise, console, setTimeout: (f, ms, v) => setTimeout(f, ms / 100, v), caches: { open: async n => cache(n), keys: async () => [...store.keys()], delete: async n => store.delete(n) }, fetch: async r => { net.n++; if (!net.up) throw new Error('offline'); if (net.slow) await new Promise(q => setTimeout(q, 300)); const f = new URL(r.url).pathname.replace('/Skyloam/', ''); return new Res(net.tag + ':' + f, f === '' || has(f)); } };
   ctx.self = { addEventListener: (n, f) => on[n] = f, skipWaiting: async () => { ctx.skipped = true; }, clients: { claim: async () => { } }, registration: { scope: ROOT } }; vm.runInNewContext(sw, ctx);
   const life = async n => { let p; on[n]({ waitUntil: q => p = q }); await p; }, get = async (u, mode) => { let p; on.fetch({ request: new Req(u, { mode }), respondWith: q => p = q, waitUntil() { } }); return p && (await p).b; }; return { store, net, life, get };
 }
