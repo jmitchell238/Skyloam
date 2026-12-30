@@ -35,6 +35,30 @@ t('hub: from address', cameFromHub('', '?from=hub', null)); t('hub: from the hub
   t('pacing: steady at 60', a.fps > 58); t('pacing: a lost signal costs under 60 ms, was 4000', b.longest < 60); t('pacing: no signals at all', d.longest < 60 && d.fps > 50); t('pacing: signals 400 ms late', e.longest < 60 && e.fps > 24); t('pacing: nothing piles up', [a, b, d, e].every(q => q.size < 40));
 }
 
+// ---- automatic graphics: which level a device starts on, and how it settles
+{
+  const code = rd('src/99-main.js'), cut = (a, b) => code.slice(code.indexOf(a), code.indexOf(b));
+  const guess = (gpu, o = {}) => vm.runInNewContext(`const MOBILE = ${!!o.m}, R = { gpu: ${JSON.stringify(gpu)} }, navigator = { deviceMemory: ${o.mem}, userAgent: ${JSON.stringify(o.ua || '')} };${cut('const OLDGPU', 'function speedTest')};guessPreset()`);
+  const ios = v => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${v} Safari/605.1.15`;
+  for (const [want, gpu, o] of [['low', 'Apple GPU', { m: 1, ua: ios('16.7') }], ['medium', 'Apple GPU', { m: 1, ua: ios('26.1') }], ['tiny', 'Mali-T830', { m: 1 }], ['tiny', 'Adreno (TM) 306', { m: 1 }], ['tiny', 'Adreno (TM) 505', { m: 1 }], ['low', 'Adreno (TM) 610', { m: 1 }], ['tiny', 'Adreno (TM) 610', { m: 1, mem: 2 }], ['medium', 'Adreno (TM) 740', { m: 1 }], ['low', 'Mali-G52', { m: 1 }], ['tiny', 'PowerVR Rogue GE8320', { m: 1 }],
+    ['tiny', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))', {}], ['low', 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11)', {}], ['high', 'ANGLE (NVIDIA GeForce GTX 1660)', {}], ['ultra', 'ANGLE (NVIDIA GeForce RTX 4080)', {}], ['high', 'ANGLE (Apple, ANGLE Metal Renderer: Apple M1)', {}]]) t(`first level: ${gpu} ${o.mem || ''} ${(/Version\S+/.exec(o.ua) || [''])[0]}`, guess(gpu, o) === want);
+  const settle = (start, cost, sec = 90) => {                               // cost(level, scale) is the milliseconds a frame takes
+    const c = vm.runInNewContext(`const Cfg = { preset: 'auto' }, G = { state: 'play', auto: '${start}' }, UI = {}, document = {}, saveCfg = () => { }; const R = { preset: '${start}', scaleMul: 1, next: null, preparePreset(n) { this.next = n; } };${cut('const Gov =', 'function lighterReady')};({ R, Gov, governor, LEVELS })`);
+    let ready = 0, steps = 0; for (let now = 0; now < sec;) { const f = Math.max(1 / 60, cost(c.LEVELS.indexOf(c.R.preset), c.R.scaleMul) / 1000); now += f; if (c.R.next && !ready) ready = now + 1; if (ready && now > ready) { c.R.preset = c.R.next; c.R.next = null; ready = 0; steps++; c.R.scaleMul = Math.min(1, c.R.scaleMul + .2); } c.governor(f); } return { p: c.R.preset, s: c.R.scaleMul, steps, ms: cost(c.LEVELS.indexOf(c.R.preset), c.R.scaleMul) };
+  };
+  const model = k => (l, s) => k * [1, 7, 12, 17, 30][l] * (.4 + .6 * s * s); let r = settle('medium', model(1)); t('automatic: a fast phone stays where it is', r.p === 'medium' && r.s === 1); r = settle('medium', model(4)); t('automatic: a slower one ends up smooth ' + JSON.stringify(r), r.ms < 26 && r.p === 'low'); r = settle('low', model(14)); t('automatic: a very old one steps down to Super low ' + JSON.stringify(r), r.p === 'tiny' && r.ms < 26);
+  r = settle('medium', () => 1000 / 30); t('automatic: battery saver at 30 keeps its level ' + JSON.stringify(r), r.p === 'medium' && r.s === 1); r = settle('tiny', () => 200); t('automatic: nothing below Super low', r.p === 'tiny' && r.s > .5);
+}
+
+// ---- land meshes: sorted by facing without losing or changing a corner
+{
+  const list = ['00-util.js', '10-blocks.js', '12-biomes.js', '35-mesher.js'].filter(f => has('src/' + f)).map(f => rd('src/' + f)).join('\n'), r = vm.runInNewContext(list + `;(() => { const rnd = i => (Math.imul(i + 7, 2654435761) >>> 0), want = []; for (const k of KINDS) for (let q = 0; q < 300; q++) { const v = []; for (let c = 0; c < 4; c++) v.push(rnd(q * 4 + c), (rnd(q) & ~0xe00 | (q % 8) << 9) >>> 0, q, c); for (let c = 0; c < 4; c++) out[k].v(...v.slice(c * 4, c * 4 + 4)); want.push(k + v.join()); }
+    const m = finish(), got = [], face = i => m.a[i * 4 * 4 + 1] >>> 9 & 7, seen = {}; KINDS.forEach((k, j) => { const a = m.r[j * 2] / 6, n = m.r[j * 2 + 1] / 6; for (let q = a; q < a + n; q++) got.push(k + Array.from(m.a.subarray(q * 16, q * 16 + 16)).join()); });
+    const order = [[0], [4], [1], [5], [2], [3], [6, 7]]; let q = 0, ok = 1; order.forEach((f, i) => { for (let n = m.r[10 + i] / 6; n--; q++) if (!f.includes(face(q))) ok = 0; }); let e = m.r[2] / 6; [[0, 1, 2, 3, 4, 5], [7], [6]].forEach((f, i) => { for (let n = m.r[17 + i] / 6; n--; e++) if (!f.includes(face(e))) ok = 0; });
+    return { same: got.sort().join('|') === want.sort().join('|'), ok, all: q === 300 && e === m.r[2] / 6 + 300 }; })()`);
+  t('meshes: every face kept as it was', r.same); t('meshes: groups face the right way', r.ok === 1 && r.all);
+}
+
 // ---- service worker, run against stand-ins for the browser
 const ROOT = 'https://jmitchell238.github.io/Skyloam/';
 class Req { constructor(u, o = {}) { this.url = new URL(u.url || u, ROOT).href; this.method = 'GET'; this.mode = o.mode || 'cors'; } }

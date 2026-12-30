@@ -1,7 +1,10 @@
 // ------------------------------------------------------------ mesh building
 class Buf { constructor(n = 8192) { this.a = new Uint32Array(n * 4); this.n = 0; } v(a, b, c, d) { let i = this.n * 4; if (i + 4 > this.a.length) { const q = new Uint32Array(this.a.length * 2); q.set(this.a); this.a = q; } this.a[i] = a; this.a[i + 1] = b; this.a[i + 2] = c; this.a[i + 3] = d; this.n++; } }
 const out = { solid: new Buf(65536), cut: new Buf(65536), alpha: new Buf(4096), water: new Buf(16384), fuzz: new Buf(65536) }, KINDS = ['solid', 'cut', 'alpha', 'water', 'fuzz'];
-function finish() { let n = 0; for (const k of KINDS) n += out[k].n; const a = new Uint32Array(n * 4), r = []; let o = 0; for (const k of KINDS) { a.set(out[k].a.subarray(0, out[k].n * 4), o * 4); r.push(o / 4 * 6, out[k].n / 4 * 6); o += out[k].n; out[k].n = 0; } return { a, r }; }
+// Quads go out sorted by the way they face, so the page can leave out the ones that point away from the camera or the sun, and drop small plants far away.
+const SORT = { solid: [[0, 2, 4, 5, 1, 3, 6, 6], 7], cut: [[0, 0, 0, 0, 0, 0, 2, 1], 3] };
+function place(b, a, o, [ord, m]) { const s = b.a, n = b.n >> 2, c = new Array(m).fill(0), at = []; for (let i = 0; i < n; i++) c[ord[s[i * 16 + 1] >>> 9 & 7]]++; let q = o * 4; for (const v of c) { at.push(q); q += v * 16; } for (let i = 0; i < n; i++) { const k = i * 16, j = ord[s[k + 1] >>> 9 & 7]; let t = at[j]; at[j] += 16; for (let e = k; e < k + 16; e++) a[t++] = s[e]; } return c.map(v => v * 6); }
+function finish() { let n = 0; for (const k of KINDS) n += out[k].n; const a = new Uint32Array(n * 4), r = []; let o = 0, x = []; for (const k of KINDS) { if (SORT[k]) x = x.concat(place(out[k], a, o, SORT[k])); else a.set(out[k].a.subarray(0, out[k].n * 4), o * 4); r.push(o / 4 * 6, out[k].n / 4 * 6); o += out[k].n; out[k].n = 0; } return { a, r: r.concat(x) }; }
 const pos = (x, y, z, ao) => (x + 16 | y + 16 << 10 | z + 16 << 20 | ao << 30) >>> 0;                       // 1/16 units with a one block margin
 const att = (layer, nr, u, v, wave, mat, tint, wet) => (layer | nr << 9 | u << 12 | v << 17 | wave << 22 | mat << 24 | tint << 28 | wet << 31) >>> 0;
 const PS = 34, PA = PS * PS, pb = new Uint8Array(PS * PS * PS), pl = new Uint16Array(PS * PS * PS), pi = (x, y, z) => (x + 1) + (z + 1) * PS + (y + 1) * PA;
@@ -13,7 +16,7 @@ const FT = FD.map((d, f) => FC[f].map(c => { const ax = d[0] ? 0 : d[1] ? 1 : 2,
 const FO = FD.map(d => d[0] + d[2] * PS + d[1] * PA);
 const lite = v => (((v >> 12) * 17) | ((v >> 8 & 15) * 17) << 8 | ((v >> 4 & 15) * 17) << 16 | ((v & 15) * 17) << 24) >>> 0;
 const pack565 = (r, g, b) => (clamp(r, 0, 1) * 31 | 0) << 11 | (clamp(g, 0, 1) * 63 | 0) << 5 | (clamp(b, 0, 1) * 31 | 0);
-let leafNoise = null, solo = 0;
+let leafNoise = null, solo = 0, lawn = 1;                                    // lawn: short grass on every grass block, for the levels that show it
 function leafTint(t, gt, wx, wy, wz) {
   const n = leafNoise.n2(wx / 13, wz / 13), m = leafNoise.n2(wx / 4 + wy / 5, wz / 4), r = (gt >> 11) / 31, g = (gt >> 5 & 63) / 63, b = (gt & 31) / 31, k = 1 + m * .13;
   switch (t) {
@@ -59,7 +62,7 @@ function emit(p, x, y, z, wx, wy, wz, T) {
         const l = lite(pl[p] | (pl[p + PA] & 0xf000)), h = hash3(wx, wy, wz), o = (h & 3) - 1, L = d.t[0], e = 5; const card = (ax, az, bx, bz) => { for (const [s] of [[0]]) { out.cut.v(pos(x * 16 + ax, y * 16 - 4 + o, z * 16 + az, 2), att(L, 7, 0, 16, 1, 2, 1, 0), l, gt); out.cut.v(pos(x * 16 + bx, y * 16 - 4 + o, z * 16 + bz, 2), att(L, 7, 16, 16, 1, 2, 1, 0), l, gt); out.cut.v(pos(x * 16 + bx, y * 16 + 20 + o, z * 16 + bz, 3), att(L, 7, 16, 0, 1, 2, 1, 0), l, gt); out.cut.v(pos(x * 16 + ax, y * 16 + 20 + o, z * 16 + az, 3), att(L, 7, 0, 0, 1, 2, 1, 0), l, gt); } };
         card(-e, -e, 16 + e, 16 + e); card(16 + e, -e, -e, 16 + e);
       }
-      if (id === B.GRASS && !OPAQUE[pb[p + PA]] && SHAPE[pb[p + PA]] !== 1 && !FLUID[pb[p + PA]] && SHAPE[pb[p + PA]] !== SH.LAYER) { const l = lite(pl[p + PA]), L = TG; for (let k = 0; k < 4; k++) { const h = hash3(wx, k + 5, wz), cx = x * 16 + (k & 1) * 8 + (h & 7), cz = z * 16 + (k >> 1) * 8 + (h >> 3 & 7), a = (h >> 6 & 15) * .3927, s = 5 + (h >> 10 & 3), hh = 5 + (h >> 12 & 3), dx = Math.round(Math.cos(a) * s), dz = Math.round(Math.sin(a) * s), yy = y * 16 + 16; const sway = 1; out.fuzz.v(pos(cx - dx, yy, cz - dz, 2), att(L, 6, 0, 16, 0, 1, 1, 0), l, gt); out.fuzz.v(pos(cx + dx, yy, cz + dz, 2), att(L, 6, 16, 16, 0, 1, 1, 0), l, gt); out.fuzz.v(pos(cx + dx, yy + hh, cz + dz, 3), att(L, 6, 16, 4, 2, 1, 1, 0), l, gt); out.fuzz.v(pos(cx - dx, yy + hh, cz - dz, 3), att(L, 6, 0, 4, 2, 1, 1, 0), l, gt); } }
+      if (lawn && id === B.GRASS && !OPAQUE[pb[p + PA]] && SHAPE[pb[p + PA]] !== 1 && !FLUID[pb[p + PA]] && SHAPE[pb[p + PA]] !== SH.LAYER) { const l = lite(pl[p + PA]), L = TG; for (let k = 0; k < 4; k++) { const h = hash3(wx, k + 5, wz), cx = x * 16 + (k & 1) * 8 + (h & 7), cz = z * 16 + (k >> 1) * 8 + (h >> 3 & 7), a = (h >> 6 & 15) * .3927, s = 5 + (h >> 10 & 3), hh = 5 + (h >> 12 & 3), dx = Math.round(Math.cos(a) * s), dz = Math.round(Math.sin(a) * s), yy = y * 16 + 16; const sway = 1; out.fuzz.v(pos(cx - dx, yy, cz - dz, 2), att(L, 6, 0, 16, 0, 1, 1, 0), l, gt); out.fuzz.v(pos(cx + dx, yy, cz + dz, 2), att(L, 6, 16, 16, 0, 1, 1, 0), l, gt); out.fuzz.v(pos(cx + dx, yy + hh, cz + dz, 3), att(L, 6, 16, 4, 2, 1, 1, 0), l, gt); out.fuzz.v(pos(cx - dx, yy + hh, cz - dz, 3), att(L, 6, 0, 4, 2, 1, 1, 0), l, gt); } }
       return;
     }
     if (pl[p] >> 12) skyL = 1; model(d, x, y, z, p, wx, wy, wz, gt);

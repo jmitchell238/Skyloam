@@ -31,7 +31,7 @@ Gamepads work too.
 - **Survival:** gather, craft, eat and stay alive. Danger can be Peaceful, Gentle, Normal or Hard.
 - **Creative:** every block, no danger, and you can fly.
 
-It needs a browser with WebGL 2. Graphics start on Automatic, which lowers the detail when the game runs slowly.
+It needs a browser with WebGL 2. Graphics start on Automatic, which lowers the detail when the game runs slowly. The levels are Super low (for older phones and tablets), Smooth, Balanced, High and Ultra.
 
 ## License
 
