@@ -52,7 +52,7 @@ const LIGHTFN = `
 uniform sampler2D uSky;
 vec3 ambient(vec3 n){ return n.y>0.?mix(uAmbHor.rgb,uAmbUp.rgb,n.y):mix(uAmbHor.rgb,uAmbGnd.rgb,-n.y); }
 float ggx(vec3 N,vec3 V,vec3 L,float r){ vec3 H=normalize(V+L); float a=r*r, a2=a*a, nh=max(dot(N,H),0.), nl=max(dot(N,L),0.), nv=max(dot(N,V),.001), d=nh*nh*(a2-1.)+1.; float k=(r+1.)*(r+1.)/8.; return min(a2/(PI*d*d+1e-5)/(4.*(nl*(1.-k)+k)*(nv*(1.-k)+k))*nl,40.); }
-vec3 heldLight(vec3 P,vec3 N){ vec3 q=P-vec3(0.,-.3,0.); float d=length(q); float f=max(0.,1.-d/15.); return uHeld.rgb*f*f*(.45+.55*max(0.,dot(N,-q/max(d,.01)))); }
+vec3 heldLight(vec3 P,vec3 N){ vec3 q=P-uPlayer.xyz-vec3(0.,uHeld.w,0.); float d=length(q); float f=max(0.,1.-d/15.); return uHeld.rgb*f*f*(.45+.55*max(0.,dot(N,-q/max(d,.01)))); }
 vec3 blockLight(vec3 l){ float m=max(l.r,max(l.g,l.b)); if(m<.01) return vec3(0.); vec3 c=(l+.10)/(m+.10); return c*mix(c,vec3(1.),.35)*(pow(m,2.6)*1.25+m*m*m*m*m*m*.9); }
 `;
 const VSDECODE = `
@@ -176,8 +176,9 @@ void main(){ mat4 b=uBone[aM.w]; vec4 p=b*vec4(aP,1.); vP=p.xyz; vN=mat3(b)*aN; 
 #endif
 }`;
 GLS.entF = COMMON + NOISEFN + COVFN + SHADOWFN + LIGHTFN + `
-in vec3 vP,vN,vO; in vec3 vC; flat in vec3 vM; uniform vec4 uEL; uniform vec4 uFlash; uniform float uHand; layout(location=0) out vec4 oC;
+in vec3 vP,vN,vO; in vec3 vC; flat in vec3 vM; uniform vec4 uEL; uniform vec4 uFlash; uniform float uHand,uFade; layout(location=0) out vec4 oC;
 void main(){
+  if(uFade>0.&&ign(gl_FragCoord.xy)<uFade) discard;
   vec3 N=normalize(vN), P=vP;  if(uHand>.5){ P=(transpose(mat3(uView))*vP); N=transpose(mat3(uView))*N; } vec3 V=normalize(-P); float rough=vM.x, em=vM.y, fur=vM.z; vec3 alb=vC;
   if(fur>.01){ float n=textureLod(uNoise,vO*vec3(1.9,.7,1.9)*.9,0.).r, n2=textureLod(uNoise,vO*vec3(4.,1.6,4.)+.3,0.).g; alb*=1.+(n-.5)*fur*.9+(n2-.5)*fur*.6; N=normalize(N+vec3(n-.5,n2-.5,n-n2)*fur*.7); }
   float sky=uEL.x, sk=sky*sky; float nl=dot(N,uSunDir.xyz), sh=smoothstep(.02,.25,sky); if(sh>0.) sh*=sunShadow(P,N,ign(gl_FragCoord.xy+mod(uMisc.x,32.)*5.588))*cloudShade(P+uCam.xyz);
