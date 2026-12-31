@@ -36,3 +36,5 @@ All textures, models and sounds are made in code.
 ## Saves
 
 Worlds are in IndexedDB, in a database called `skyloam` (`worlds` and `kv`). Updating or clearing the offline copy does not touch them. Every world record has `v: 1`. Keep reading old versions if the format changes.
+
+Backup files are written and read in `src/78-backup.js`. The first line is `SKYLOAM WORLD 1`; raise that number only when an older game could not read the file, and keep reading the old ones. A file can come from anyone, so `checkWorld` builds a new world from known, checked fields. When a world gets a new field, add it to `KEEP` and to `checkWorld`, or backups lose it.

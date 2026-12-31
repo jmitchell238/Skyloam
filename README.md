@@ -8,6 +8,8 @@ You can install it as an app from the browser (Add to Home Screen on iPhone and 
 
 No ads, no purchases, no accounts, no tracking. Worlds are saved in the browser, on that device only.
 
+To keep a copy, choose Back up this world in the pause menu. It saves the whole world to a `.skyloam` file. Load a backup, under Your worlds, adds it again as a new world, on this device or another one.
+
 ## Controls
 
 | Action | Keyboard and mouse | Touch |
