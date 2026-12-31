@@ -2618,7 +2618,7 @@ try { const h = window.claude && window.claude.hot; if (h && h.snapshot) h.snaps
 main();
 
 // ---------------------------------------------------------------- only on the website: hub link, offline copy, lasting saves
-const HUB = 'https://jmitchell238.github.io/arcade-hub/', SITE_VERSION = '0.1.009';
+const HUB = 'https://jmitchell238.github.io/arcade-hub/', SITE_VERSION = '0.1.010';
 function cameFromHub(ref, search, stored) { return stored === '1' || new URLSearchParams(search).get('from') === 'hub' || /^https:\/\/jmitchell238\.github\.io\/arcade-hub\//.test(ref); }
 const FROM_HUB = (() => { const K = 'skyloam:from-hub'; let s = null; try { s = sessionStorage.getItem(K); } catch (e) { } const y = cameFromHub(document.referrer, location.search, s); try { if (y) sessionStorage.setItem(K, '1'); } catch (e) { } return y; })();
 {
