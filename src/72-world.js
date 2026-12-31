@@ -11,7 +11,7 @@ const pkey = (x, y, z) => x + ',' + y + ',' + z;
 const FULL = [[0, 0, 0, 1, 1, 1]];
 function cboxes(id, x, y, z) {
   const d = BL[id]; if (!d.solid) return null; switch (d.shape) {
-    case SH.CUBE: return FULL; case SH.SLAB: return [[0, 0, 0, 1, .5, 1]]; case SH.LOW: return [[0, 0, 0, 1, .9375, 1]]; case SH.BED: return [[0, 0, 0, 1, .56, 1]]; case SH.CHEST: return [[.06, 0, .06, .94, .88, .94]]; case SH.CACTUS: return [[.06, 0, .06, .94, 1, .94]]; case SH.LANTERN: return [[.3, 0, .3, .7, .6, .7]]; case SH.WAY: return [[.06, 0, .06, .94, 1, .94]];
+    case SH.CUBE: return FULL; case SH.SLAB: return d.up ? [[0, .5, 0, 1, 1, 1]] : [[0, 0, 0, 1, .5, 1]]; case SH.LOW: return [[0, 0, 0, 1, .9375, 1]]; case SH.BED: return [[0, 0, 0, 1, .56, 1]]; case SH.CHEST: return [[.06, 0, .06, .94, .88, .94]]; case SH.CACTUS: return [[.06, 0, .06, .94, 1, .94]]; case SH.LANTERN: return [[.3, 0, .3, .7, .6, .7]]; case SH.WAY: return [[.06, 0, .06, .94, 1, .94]];
     case SH.STAIR: return stairBoxes(id, k => getB(x + DX[k], y, z + DZ[k])).map(b => b.map(v => v / 2));
     case SH.FENCE: { const c = (a, b) => { const i = getB(x + a, y, z + b); return SHAPE[i] === SH.FENCE || (SOLID[i] && SHAPE[i] === 1); }, r = [[.36, 0, .36, .64, 1.5, .64]]; if (c(1, 0)) r.push([.5, 0, .4, 1, 1.5, .6]); if (c(-1, 0)) r.push([0, 0, .4, .5, 1.5, .6]); if (c(0, 1)) r.push([.4, 0, .5, .6, 1.5, 1]); if (c(0, -1)) r.push([.4, 0, 0, .6, 1.5, .5]); return r; }
     case SH.DOOR: { const ax = d.dir & 1; return ax ? [[0, 0, .37, 1, 1, .57]] : [[.37, 0, 0, .57, 1, 1]]; }

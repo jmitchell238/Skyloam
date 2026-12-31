@@ -107,7 +107,7 @@ t('hub: from address', cameFromHub('', '?from=hub', null)); t('hub: from the hub
 // ---- stairs: upside down, and corners that join
 {
   const g = vm.runInNewContext(rd('src/00-util.js') + '\n' + rd('src/10-blocks.js') + ';({ B, BL, ITEMS, REC, SHAPE, SH, DX, DZ, stairQuarters, stairBoxes, EMIT, ATTEN, SLABS })'), { B, BL, DX, DZ } = g, KINDS = g.SLABS.map(q => q[0]);
-  t('stairs: blocks that were there before keep their numbers', B.OAKSTAIR === 175 && B.MARBLESTAIR3 === 206 && B.STONEFENCE === 209 && BL.length === 242 && BL.length <= 256);
+  t('stairs: blocks that were there before keep their numbers', B.OAKSTAIR === 175 && B.MARBLESTAIR3 === 206 && B.STONEFENCE === 209 && B.OAKSTAIRU === 210 && B.MARBLESTAIRU3 === 241 && BL.length <= 256);
   t('stairs: 32 new blocks, each the same stair turned over', KINDS.every(k => [0, 1, 2, 3].every(i => { const a = BL[B[k + 'STAIR' + (i || '')]], b = BL[a.flip]; return b && b.up && b.id === BL[B[k + 'STAIR']].flip + i && b.dir === a.dir && b.drop === k + 'STAIR' && b.t.join() === a.t.join() && b.hard === a.hard && g.ATTEN[b.id] === g.ATTEN[a.id]; })));
   t('stairs: still one of each in the lists and recipes', Object.values(g.ITEMS).filter(i => i.block !== undefined && g.SHAPE[i.block] === g.SH.STAIR && !i.hidden).length === KINDS.length && !g.REC.some(r => /STAIRU/.test(r.out)));
   // the solid eighths of a block, from its boxes
@@ -123,6 +123,22 @@ t('hub: from address', cameFromHub('', '?from=hub', null)); t('hub: from the hub
   const w72 = rd('src/72-world.js'), world = new Map(), w = vm.runInNewContext(rd('src/00-util.js') + '\n' + rd('src/10-blocks.js') + '\n' + w72.slice(w72.indexOf('// collision and selection boxes'), w72.indexOf('// ---------------------------------------------------------------- saves')) + ';({ cboxes, raycast, sweep })', { getB: (x, y, z) => world.get(x + ',' + y + ',' + z) || 0 }), put = (x, y, z, id) => world.set(x + ',' + y + ',' + z, id); const flip = f => { let r = 0; for (let i = 0; i < 8; i++) if (f >> i & 1) r |= 1 << (i ^ 2); return r; };
   let same = 1, over = 1; for (let i = 0; i < 4000; i++) { world.clear(); const u = i & 1, id = (u ? B.PINESTAIRU : B.PINESTAIR) + (i >> 1 & 3); put(0, 5, 0, id); let s = i; for (let k = 0; k < 4; k++) { s = Math.imul(s + 11, 1103515245) >>> 0; if (s >> 8 & 3) put(DX[k], 5, DZ[k], (s >> 12 & 1 ? B.COBBLESTAIR : B.COBBLESTAIRU) + (s >> 16 & 3)); } const at = k => world.get(DX[k] + ',5,' + DZ[k]) || 0, f = solid(id, at), turn = q => { const n = at(q); return n ? (BL[n].up ? n - B.COBBLESTAIRU + B.COBBLESTAIR : n - B.COBBLESTAIR + B.COBBLESTAIRU) : 0; }; if (solid(u ? id - B.PINESTAIRU + B.PINESTAIR : id - B.PINESTAIR + B.PINESTAIRU, turn) !== flip(f)) over = 0; const bx = w.cboxes(id, 0, 5, 0); let c = 0; for (let j = 0; j < 8; j++) { const a = (j & 1) / 2 + .25, y = (j >> 1 & 1) / 2 + .25, e = (j >> 2) / 2 + .25; if (bx.some(b => a > b[0] && a < b[3] && y > b[1] && y < b[4] && e > b[2] && e < b[5])) c |= 1 << j; } const h = w.raycast([.3, 9, .3], [0, -1, 0], 9); if (c !== f || !h || h.full !== f || Math.abs(h.p[1] - (f & 4 ? 6 : 5.5)) > 1e-6) same = 0; }
   t('stairs: upside down is the same shape turned over', over === 1); t('stairs: drawn, solid and pointed at agree', same === 1);
+}
+
+// ---- slabs in the top half
+{
+  const w72 = rd('src/72-world.js'), world = new Map(), w = vm.runInNewContext(rd('src/00-util.js') + '\n' + rd('src/10-blocks.js') + '\n' + w72.slice(w72.indexOf('// collision and selection boxes'), w72.indexOf('// ---------------------------------------------------------------- saves')) + ';({ B, BL, ITEMS, REC, SHAPE, SH, SLABS, OPAQUE, SOLID, EMIT, ATTEN, cboxes, sbox, raycast, sweep })', { getB: (x, y, z) => world.get(x + ',' + y + ',' + z) || 0 }), { B, BL } = w, K = w.SLABS.map(q => q[0]), put = (x, y, z, id) => world.set(x + ',' + y + ',' + z, id);
+  t('slabs: 8 new blocks after the last one, and 6 numbers left', B.OAKSLABU === 242 && B.MARBLESLABU === 249 && BL.length === 250);
+  t('slabs: each is the same slab in the top half', K.every(k => { const a = BL[B[k + 'SLAB']], b = BL[a.flip]; return b && b.id === B[k + 'SLABU'] && b.up && !a.up && b.drop === k + 'SLAB' && b.t.join() === a.t.join() && b.hard === a.hard && b.mat === a.mat && ['OPAQUE', 'SOLID', 'EMIT', 'ATTEN'].every(q => w[q][a.id] === w[q][b.id]); }));
+  t('slabs: still one of each in the lists and recipes', Object.values(w.ITEMS).filter(i => i.block !== undefined && w.SHAPE[i.block] === w.SH.SLAB && !i.hidden).length === K.length && !w.REC.some(r => /SLABU/.test(r.out)));
+  t('slabs: solid and outlined in the top half only', w.cboxes(B.OAKSLABU, 0, 0, 0).join() === '0,0.5,0,1,1,1' && w.sbox(B.OAKSLABU, 0, 0, 0).join() === '0,0.5,0,1,1,1' && w.cboxes(B.OAKSLAB, 0, 0, 0).join() === '0,0,0,1,0.5,1');
+  put(0, 5, 0, B.OAKSLABU); const low = w.raycast([.5, 5.2, -2], [0, 0, 1], 6), high = w.raycast([.5, 5.8, -2], [0, 0, 1], 6), under = w.raycast([.5, 4, .5], [0, 1, 0], 6);
+  t('slabs: you point past the empty half, and at the slab in the other', !low && high && high.id === B.OAKSLABU && under && Math.abs(under.p[1] - 5.5) < 1e-6 && under.n[1] === -1);
+  const walk = (y0, setup, h = 1.8) => { world.clear(); for (let z = -3; z < 9; z++) for (let x = -1; x < 2; x++) put(x, 4, z, B.STONE); setup(); const e = { x: .5, y: y0, z: .5, w: .3, h, ground: true }; for (let i = 0; i < 90; i++) { w.sweep(e, 0, 0, .05, .6); const r = w.sweep(e, 0, -.08, 0); } return e; };
+  const row = (y, id) => { for (let z = 3; z < 9; z++) for (let x = -1; x < 2; x++) put(x, y, z, id); };
+  t('slabs: you walk under one two and a half blocks up, and not under one a block and a half up', walk(5, () => row(7, B.OAKSLABU)).z > 4 && walk(5, () => row(6, B.OAKSLABU)).z < 3 && walk(5, () => row(6, B.OAKSLABU), 1.45).z > 4);
+  t('slabs: a slab, then a top slab, then a slab climb like steps', (() => { const e = walk(5, () => { for (let x = -1; x < 2; x++) { put(x, 5, 2, B.OAKSLAB); put(x, 5, 3, B.OAKSLABU); put(x, 6, 4, B.OAKSLAB); } for (let z = 5; z < 9; z++) for (let x = -1; x < 2; x++) put(x, 6, z, B.OAKSLABU); }); return Math.abs(e.y - 7) < 1e-3 && e.z > 4; })());
+  t('slabs: one block up at once still needs a jump', walk(5, () => row(5, B.OAKSLABU)).z < 3);
 }
 
 // ---- Tab and the map

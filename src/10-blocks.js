@@ -125,6 +125,8 @@ for (const [n, l, t, s] of SLABS) for (let i = 0; i < 4; i++) bld(n + 'STAIR' + 
 for (const [n, l, t, s] of [['OAK', 'Oak', 'plank_oak', 'wood'], ['PINE', 'Pine', 'plank_pine', 'wood'], ['STONE', 'Stone', 'brickstone', 'stone']]) bld(n + 'FENCE', l + (n === 'STONE' ? ' wall' : ' fence'), { shape: S.FENCE, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: 0 });
 // Upside-down stairs. A saved world holds block numbers, so new blocks only ever go here, after the last one.
 for (const [n, l, t, s] of SLABS) for (let i = 0; i < 4; i++) { const k = n + 'STAIR' + (i || ''); BL[B[k]].flip = bld(n + 'STAIRU' + (i || ''), l + ' stairs', { shape: S.STAIR, dir: i, up: 1, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: s === 'wood' ? 0 : 1, drop: n + 'STAIR', hidden: true, mat: s === 'wood' ? 8 : 0 }); }
+// Slabs in the top half of a block, after the stairs for the same reason.
+for (const [n, l, t, s] of SLABS) BL[B[n + 'SLAB']].flip = bld(n + 'SLABU', l + ' slab', { shape: S.SLAB, up: 1, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: s === 'wood' ? 0 : 1, drop: n + 'SLAB', hidden: true, mat: s === 'wood' ? 8 : 0 });
 
 for (const d of BL) { if (d.front) d.ft = tid(d.front); if (d.drop === undefined) d.drop = d.name; }
 const N_BLOCKS = BL.length;
