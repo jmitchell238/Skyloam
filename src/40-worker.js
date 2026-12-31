@@ -99,9 +99,11 @@ function pump() {
 let meshBusy = false;
 function meshSome() { const t = performance.now(); while (performance.now() - t < 14) { let c = null; for (const w of want) { if (w[2] > (R + .5) * (R + .5)) break; const q = getC(w[0], w[1]); if (q && !q.meshed && q.light && nine(q.cx, q.cz).every(n => n && n.light)) { c = q; break; } } if (!c) { meshBusy = false; return; } c.meshed = 1; const list = []; for (let s = 0; s < NSEC; s++) { const m = buildSection(c, s); if (m) list.push(m); } sendMeshes(list, { full: 1 }); } setTimeout(meshSome, 0); }
 const kick = () => { if (!meshBusy) { meshBusy = true; setTimeout(meshSome, 0); } };
+// A village door that was only a top half in an older version now has both. If the player had already taken that top half away or opened it, the new lower half follows it.
+function matchDoors(bl, m) { const door = id => SHAPE[id] === SH.DOOR; for (const [i] of m) { const lo = i - LAYER; if (lo < 0 || m.has(lo) || !door(bl[lo]) || BL[bl[lo]].half) continue; const up = bl[i]; if (!door(up) || !BL[up].half) bl[lo] = 0; else bl[lo] = up - 8; } }
 function onGen(g, r) {
   g.busy--; if (r.far) { const k = r.tx + ',' + r.tz + ',' + r.size; farPend.delete(k); farHave.add(k); self.postMessage({ t: 'far', k, tx: r.tx, tz: r.tz, size: r.size, a: r.a, r: r.r, mx: r.mx, mn: r.mn }, [r.a.buffer]); pump(); return; }
-  const k = ckey(r.cx, r.cz); pending.delete(k); const m = edits.get(k); if (m) for (const [i, id] of m) r.blocks[i] = id; chunks.set(k, r); lightChunk(r);
+  const k = ckey(r.cx, r.cz); pending.delete(k); const m = edits.get(k); if (m) { for (const [i, id] of m) r.blocks[i] = id; matchDoors(r.blocks, m); } chunks.set(k, r); lightChunk(r);
   const mt = new Uint8Array(LAYER * 2); for (let i = 0; i < LAYER; i++) { let y = CH - 1; while (y > 0 && !r.blocks[i + y * LAYER]) y--; mt[i * 2] = r.blocks[i + y * LAYER]; mt[i * 2 + 1] = y; } const bc = r.blocks.slice(); self.postMessage({ t: 'chunk', cx: r.cx, cz: r.cz, blocks: bc, bio: r.bio, map: mt, tint: r.tint.slice(), meta: r.meta }, [bc.buffer, mt.buffer]); pump(); kick();
 }
 function startWorld(m, ports) {

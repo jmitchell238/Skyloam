@@ -1,5 +1,5 @@
 // Skyloam checks that need no browser. Run: node tests/run.mjs
-import fs from 'fs'; import path from 'path'; import vm from 'vm'; import { execFileSync } from 'child_process'; import { fileURLToPath } from 'url';
+import fs from 'fs'; import path from 'path'; import vm from 'vm'; import zlib from 'zlib'; import { execFileSync } from 'child_process'; import { fileURLToPath } from 'url';
 const D = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rd = f => fs.readFileSync(path.join(D, f), 'utf8'), has = f => fs.existsSync(path.join(D, f));
 let ok = 0, bad = 0; const t = (n, v) => { if (v) ok++; else { bad++; console.error('FAIL', n); } };
 
@@ -57,6 +57,40 @@ t('hub: from address', cameFromHub('', '?from=hub', null)); t('hub: from the hub
     const order = [[0], [4], [1], [5], [2], [3], [6, 7]]; let q = 0, ok = 1; order.forEach((f, i) => { for (let n = m.r[10 + i] / 6; n--; q++) if (!f.includes(face(q))) ok = 0; }); let e = m.r[2] / 6; [[0, 1, 2, 3, 4, 5], [7], [6]].forEach((f, i) => { for (let n = m.r[17 + i] / 6; n--; e++) if (!f.includes(face(e))) ok = 0; });
     return { same: got.sort().join('|') === want.sort().join('|'), ok, all: q === 300 && e === m.r[2] / 6 + 300 }; })()`);
   t('meshes: every face kept as it was', r.same); t('meshes: groups face the right way', r.ok === 1 && r.all);
+}
+
+// ---- pictures of items: each one lands in its own place, whatever a canvas does
+{
+  const ui = rd('src/85-ui.js'), c = vm.runInNewContext(ui.slice(ui.indexOf('const ICELL ='), ui.indexOf('function makeIcons()')) + ';({ putIcon, pngFile, ICELL, ISIZE, IROW })', { ICOLS: 20, Uint8Array, Uint32Array, DataView, Math }), n = 233, rows = Math.ceil(n / 20), w = 20 * c.ICELL, h = rows * c.ICELL, W = c.IROW * c.ISIZE, buf = new Uint8Array(W * 4 * c.ISIZE * 4), sheet = new Uint8Array(w * h * 4);
+  const col = i => [i, 255 - i, i * 7 & 255], drawn = new Uint32Array(buf.buffer); for (let st = 0; st < n; st += 40) { buf.fill(0); for (let i = st; i < Math.min(n, st + 40); i++) { const q = i - st, [r, g, b] = col(i), v = (255 << 24 | b << 16 | g << 8 | r) >>> 0, top = (255 << 24 | 9 << 16 | 9 << 8 | 9) >>> 0; for (let y = 0; y < c.ISIZE; y++) for (let x = 8; x < c.ISIZE; x++) drawn[((q / c.IROW | 0) * c.ISIZE + y) * W + (q % c.IROW) * c.ISIZE + x] = y >= c.ISIZE - 20 ? top : v; } for (let i = st; i < Math.min(n, st + 40); i++) c.putIcon(buf, i - st, sheet, i); }
+  const png = Buffer.concat(c.pngFile(sheet, w, h)), at = png.indexOf('IDAT'), raw = zlib.inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4))); let own = 0, up = 0, clear = 0; for (let i = 0; i < n; i++) { const X = (i % 20) * c.ICELL, Y = Math.floor(i / 20) * c.ICELL, p = (x, y) => [...raw.subarray((Y + y) * (w * 4 + 1) + 1 + (X + x) * 4, (Y + y) * (w * 4 + 1) + 5 + (X + x) * 4)].join(); if (p(40, 50) === [...col(i), 255].join() && p(5, 78) === [...col(i), 255].join() && p(79, 11) === [...col(i), 255].join()) own++; if (p(40, 2) === '9,9,9,255') up++; if (p(1, 40) === '0,0,0,0') clear++; }
+  t('icons: every item shows its own picture', own === n); t('icons: the right way up', up === n); t('icons: see-through where nothing is drawn', clear === n); t('icons: sheet size', png.readUInt32BE(16) === w && png.readUInt32BE(20) === h);
+  let crc = 1; for (let o = 8; o < png.length;) { const l = png.readUInt32BE(o); if (zlib.crc32 && zlib.crc32(png.subarray(o + 4, o + 8 + l)) !== png.readUInt32BE(o + 8 + l)) crc = 0; o += 12 + l; } t('icons: a valid PNG', crc === 1); const mk = ui.slice(ui.indexOf('function makeIcons()'), ui.indexOf('function toast(')); t('icons: no canvas on the way', !/createElement|getContext|drawImage|toBlob/.test(mk));
+}
+
+// ---- villages: every door has both halves and a floor, whatever crosses it
+{
+  const g = vm.runInNewContext(['00-util.js', '10-blocks.js', '12-biomes.js', '30-worldgen.js', '31-structures.js'].map(f => rd('src/' + f)).join('\n') + ';({ WorldGen, B, BL, SHAPE, SH, SOLID, ckey })'); let doors = 0, bad = 0;
+  for (let sd = 0; sd < 12; sd++) { const w = new g.WorldGen(sd * 7919 + 5); for (let rx = -2; rx <= 2; rx++) for (let rz = -2; rz <= 2; rz++) for (const s of w.region(rx, rz)) { const at = (x, y, z) => { let v; const a = s.b.get(g.ckey(x >> 5, z >> 5)), i = (x & 31) + (z & 31) * 32 + y * 1024; for (let q = 0; q < a.length; q += 2) if (a[q] === i) v = a[q + 1]; return v; }; for (const [x, y, z] of s.doors) { doors++; const lo = at(x, y, z), up = at(x, y + 1, z); if (g.SHAPE[lo] !== g.SH.DOOR || g.BL[lo].half || up !== lo + 8 || !g.SOLID[at(x, y - 1, z)]) bad++; } } }
+  t(`villages: ${doors} doors, ${bad} broken`, doors > 200 && bad === 0);
+  const wk = rd('src/40-worker.js'), md = wk.match(/function matchDoors[^\n]+/)[0], D = g.B.DOOR, bl = new Uint8Array(4096), run = (lo, up, m) => { bl.fill(0); bl[1029] = lo; bl[2053] = up; vm.runInNewContext(md + ';matchDoors(bl, m)', { bl, m: new Map(m), SHAPE: g.SHAPE, SH: g.SH, BL: g.BL, LAYER: 1024 }); return bl[1029]; };
+  t('villages: a lower half follows an upper half the player opened', run(D, D + 12, [[2053, D + 12]]) === D + 4); t('villages: and goes if the player took the upper half away', run(D, 0, [[2053, 0]]) === 0); t('villages: a block the player put there stays', run(g.B.STONE, D + 8, [[1029, g.B.STONE]]) === g.B.STONE); t('villages: a door the player placed stays', run(D + 1, D + 9, [[1029, D + 1], [2053, D + 9]]) === D + 1);
+}
+
+// ---- walking: small steps under a low ceiling
+{
+  const w72 = rd('src/72-world.js'), world = new Map(), c = vm.runInNewContext(rd('src/00-util.js') + '\n' + rd('src/10-blocks.js') + '\n' + w72.slice(w72.indexOf('// collision and selection boxes'), w72.indexOf('const free =')) + ';({ sweep, B, SHAPE, SH })', { getB: (x, y, z) => world.get([x, y, z].join()) || 0 }), { B } = c;
+  const walk = (dir, near, sill, roof, o = {}) => {                         // from x = 0 through an opening at 4 to 8, turned to face each side
+    const [ux, uz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][dir], put = (a, y, b, id) => world.set([a * ux - b * uz, y, a * uz + b * ux].join(), id); world.clear(); for (let a = -2; a <= 10; a++) for (let b = -2; b <= 2; b++) { put(a, 0, b, a < 4 ? near : o.far || sill); if (a >= 4 && a < 4 + (o.deep || 1)) { put(a, 1, b, b ? B.STONE : o.at || 0); put(a, 2, b, b ? B.STONE : 0); put(a, roof, b, B.STONE); } } if (o.sill !== 0) put(4, 0, 0, sill);
+    const e = { x: .5, y: o.y || 1, z: .5, w: .3, h: 1.8, ground: true }; for (let i = 0; i < 160; i++) { const r = c.sweep(e, ux * .05, -.02, uz * .05, .6); e.ground = r.ground; } return (e.x - .5) * ux + (e.z - .5) * uz;
+  };
+  for (let d = 0; d < 4; d++) { t('walking: path to doorway, side ' + d, walk(d, B.PATH, B.OAKPLANK, 3) > 7); t('walking: farmland under a low roof, side ' + d, walk(d, B.FARMLAND, B.STONE, 3, { deep: 4 }) > 7); t('walking: up a slab in a three block opening, side ' + d, walk(d, B.STONE, B.STONE, 4, { at: B.OAKSLAB }) > 7); t('walking: a slab in a two block opening still blocks, side ' + d, walk(d, B.STONE, B.STONE, 3, { at: B.OAKSLAB }) < 3.8); t('walking: a whole block still blocks, side ' + d, walk(d, B.STONE, B.STONE, 5, { at: B.STONE }) < 3.8); }
+}
+
+// ---- mouse: a browser that will not hold the mouse must never leave the view spinning
+{
+  const ip = rd('src/88-input.js'), run = (still, lock, fails) => vm.runInNewContext(`const playing = () => true, G = { mx: 3 }; let freeLook = ${!lock}, locked = ${lock}, noLock = ${fails}, moved = 1000; ${ip.match(/const edgeTurns[^\n]+/)[0]}; edgeTurns(1000 + ${still})`);
+  t('mouse: no turning by itself after a first refusal', !run(10, false, 0) && !run(10, false, 1)); t('mouse: a push against the side turns a little', run(100, false, 3)); t('mouse: and stops when the mouse is still', !run(800, false, 3)); t('mouse: never while the mouse is held', !run(10, true, 3));
 }
 
 // ---- service worker, run against stand-ins for the browser

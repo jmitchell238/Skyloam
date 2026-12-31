@@ -31,7 +31,10 @@ function sweep(e, dx, dy, dz, step = 0) {
     for (const b of L) if (y + e.h > b[1] + E && y < b[4] - E && x + w > b[0] + E && x - w < b[3] - E) { if (dz < 0 && z - w >= b[5] - E) dz = Math.max(dz, b[5] - z + w); else if (dz > 0 && z + w <= b[2] + E) dz = Math.min(dz, b[2] - z - w); } z += dz;
     return { x, y, z, hx: Math.abs(dx - ox) > 1e-6, hy: Math.abs(dy - oy) > 1e-6, hz: Math.abs(dz - oz) > 1e-6 }; };
   let r = tryMove(dx, dy, dz); const ground = r.hy && dy < 0;
-  if (step && (r.hx || r.hz) && (ground || e.ground)) { const o = [e.x, e.y, e.z]; const u = tryMove(0, step, 0); e.y = u.y; const m = tryMove(dx, 0, dz); e.x = m.x; e.z = m.z; const d = tryMove(0, -(u.y - o[1]) + Math.min(0, dy), 0); const g1 = (m.x - o[0]) ** 2 + (m.z - o[2]) ** 2, g0 = (r.x - o[0]) ** 2 + (r.z - o[2]) ** 2; [e.x, e.y, e.z] = o; if (g1 > g0 + 1e-6 && d.hy) r = { x: m.x, y: d.y, z: m.z, hx: m.hx, hy: true, hz: m.hz, stepped: d.y - o[1] }; }
+  if (step && (r.hx || r.hz) && (ground || e.ground)) { const o = [e.x, e.y, e.z]; let g0 = (r.x - o[0]) ** 2 + (r.z - o[2]) ** 2;
+    // Lift only as far as what is in the way needs, lowest first. Always lifting the whole step would bump the head in a doorway two blocks high.
+    const tops = [step]; for (const b of gather(e.x - w + Math.min(0, dx) - .01, e.y + 1e-3, e.z - w + Math.min(0, dz) - .01, e.x + w + Math.max(0, dx) + .01, e.y + step, e.z + w + Math.max(0, dz) + .01)) { const t = b[4] - o[1]; if (t > E && t < step && !tops.some(q => Math.abs(q - t) < E)) tops.push(t); } tops.sort((a, b) => a - b);
+    for (const lift of tops) { const u = tryMove(0, lift, 0); e.y = u.y; const m = tryMove(dx, 0, dz); e.x = m.x; e.z = m.z; const d = tryMove(0, -(u.y - o[1]) + Math.min(0, dy), 0), g1 = (m.x - o[0]) ** 2 + (m.z - o[2]) ** 2; [e.x, e.y, e.z] = o; if (g1 > g0 + 1e-6 && d.hy) { g0 = g1; r = { x: m.x, y: d.y, z: m.z, hx: m.hx, hy: true, hz: m.hz, stepped: d.y - o[1] }; } } }
   e.x = r.x; e.y = r.y; e.z = r.z; r.ground = dy <= 0 && r.hy; return r;
 }
 const free = (x, y, z, w, h) => gather(x - w, y, z - w, x + w, y + h, z + w).length === 0;

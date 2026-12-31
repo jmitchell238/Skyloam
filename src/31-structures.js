@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------- structures. Each region of 176 blocks may hold one surface and one buried structure.
 const REG = 176;
 class Build {                                                               // collects blocks, bucketed by chunk
-  constructor(g, r) { this.g = g; this.r = r; this.b = new Map(); this.box = []; this.chests = []; this.ways = []; this.npcs = []; this.altars = []; }
+  constructor(g, r) { this.g = g; this.r = r; this.b = new Map(); this.box = []; this.chests = []; this.ways = []; this.npcs = []; this.altars = []; this.doors = []; }
   set(x, y, z, id) { if (y < 1 || y >= CH - 1) return; const k = ckey(x >> 5, z >> 5); let a = this.b.get(k); if (!a) this.b.set(k, a = []); a.push((x & 31) + (z & 31) * CS + y * LAYER, id); }
   fill(x0, y0, z0, x1, y1, z1, id) { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) this.set(x, y, z, typeof id === 'function' ? id(x, y, z) : id); }
   h(x, z) { return this.g.height(x, z); }
@@ -59,7 +59,7 @@ Object.assign(WorldGen.prototype, {
       if (lo + 1 <= hi - 1 && i > 0) for (const e of ax ? [x, x1] : [z, z1]) for (let q = lo + 1; q < hi; q++) ax ? s.set(e, yy, q, P.wall) : s.set(q, yy, e, P.wall); }
     // door, light, furniture
     const mx = x + (w >> 1), mz = z + (d >> 1), dx = f === 0 ? x1 : f === 2 ? x : mx, dz = f === 1 ? z1 : f === 3 ? z : mz, dd = f & 1 ? 1 : 0;
-    s.set(dx, y, dz, B.DOOR + dd); s.set(dx, y + 1, dz, B.DOOR + dd + 8); s.set(dx, y - 1, dz, P.floor); s.set(dx + DX[f], y - 1, dz + DZ[f], B.PATH); s.set(dx + DX[f], y, dz + DZ[f], 0);
+    s.set(dx, y, dz, B.DOOR + dd); s.set(dx, y + 1, dz, B.DOOR + dd + 8); s.set(dx, y - 1, dz, P.floor); s.doors.push([dx, y, dz, dd, P.floor]); s.set(dx + DX[f], y - 1, dz + DZ[f], B.PATH); s.set(dx + DX[f], y, dz + DZ[f], 0);
     s.set(mx, y + H - 1, mz, B.LANTERN); const ix = f === 0 ? x + 1 : x1 - 1, iz = f === 1 ? z + 1 : z1 - 1;
     if (kind === 'smith') { s.set(ix, y, iz, B.FURNACE); s.set(ix, y, f & 1 ? iz : iz - 1, B.FURNACE); s.chest(x + 1, y, z + 1, 'village'); s.set(x1 - 1, y, z + 1, B.BENCH); }
     else if (kind === 'library') { for (let a = x + 1; a < x1; a++) if (a !== dx) { s.set(a, y, f === 3 ? z1 - 1 : z + 1, B.BOOKSHELF); s.set(a, y + 1, f === 3 ? z1 - 1 : z + 1, B.BOOKSHELF); } s.set(mx, y, mz, B.OAKSLAB); }
@@ -88,6 +88,7 @@ Object.assign(WorldGen.prototype, {
       }
       const e = this.house(s, hx, hz, w, d, f, P, r, i === 0 ? 'smith' : i === 1 ? 'library' : 'home'); path(Math.round(x + ca * 6), Math.round(z + sa * 6), e[0], e[1]);
     }
+    for (const [a, b, c, dd, floor] of s.doors) { s.set(a, b - 1, c, floor); s.set(a, b, c, B.DOOR + dd); s.set(a, b + 1, c, B.DOOR + dd + 8); } // paths are laid after the houses and may have crossed a doorway
     // market stall and lamp posts
     const cl = pickOf(r, B.CLOTHRED, B.CLOTHBLUE, B.CLOTHORANGE); for (let e = 0; e < 4; e++) for (let c = 0; c < 3; c++) s.set(x - 5 + e, G + 4, z - 6 + c, e & 1 ? B.CLOTHWHITE : cl); for (const [e, c] of [[0, 0], [3, 0], [0, 2], [3, 2]]) s.fill(x - 5 + e, G + 1, z - 6 + c, x - 5 + e, G + 3, z - 6 + c, P.fence); s.fill(x - 4, G + 1, z - 4, x - 3, G + 1, z - 4, P.slab); s.npcs.push([x - 4, G + 1, z - 5]);
     for (let i = 0; i < 7; i++) { const a = i * .9 + .4, X = Math.round(x + Math.cos(a) * 11), Z = Math.round(z + Math.sin(a) * 11), g = s.h(X, Z); if (g <= SEA || done.some(q => X >= q[0] - 1 && X <= q[2] + 1 && Z >= q[1] - 1 && Z <= q[3] + 1)) continue; s.fill(X, g + 1, Z, X, g + 3, Z, P.fence); s.set(X, g + 4, Z, B.LANTERN); }
