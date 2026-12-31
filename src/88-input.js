@@ -1,14 +1,32 @@
 // ---------------------------------------------------------------- keyboard, mouse, touch, gamepad
-const cv = $('#c'), KEY = {}; let locked = false, freeLook = false, noLock = 0, moved = 0, asked = 0; // noLock: clicks in a row that could not take hold of the mouse
+const cv = $('#c'), KEY = {}; let locked = false, freeLook = false;   // freeLook: playing, but the browser is not holding the mouse for us
 const Pad = { on: false, prev: [] };
-function lockMouse(click) { if (IN.touch || G.state !== 'play') return; const no = () => { freeLook = true; if (click) noLock++; }; try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(no); else asked = click; } catch (e) { no(); } }
-document.addEventListener('pointerlockchange', () => { const l = document.pointerLockElement === cv; if (locked && !l && !IN.touch && !UI.scr && G.state === 'play' && G.p && G.p.hp > 0) UI.open('pause'); locked = l; if (l) { freeLook = false; noLock = 0; } });
-document.addEventListener('pointerlockerror', () => { freeLook = true; if (asked) { asked = 0; noLock++; } });
+// Taking hold of the mouse. A browser says no for about a second after Esc has let the mouse go, and says no without a recent key press or click. So a no is never
+// final: a timer asks twice more, and every click and key press in play asks again until the mouse is held.
+const Hold = { asking: 0, letGo: 0, lost: -1e9, tries: 0, no: 0, timer: 0, tell: 0, x: 0, y: 0, last: 0 };   // no: refusals in a row that nothing explains. x, y: turning on after a push against the side
+function lockMouse(act) {
+  if (IN.touch || !playing() || (locked && !Hold.letGo)) return; const now = performance.now(); if (act) Hold.tries = 0; if (Hold.asking && now - Hold.asking < 400) return; Hold.asking = now;
+  const no = () => { if (Hold.asking !== now) return; Hold.asking = 0; loose(act && now - Hold.lost > 1500); }; try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(no); else Hold.act = act; } catch (e) { no(); }
+}
+function loose(odd) { if (!freeLook) Hold.since = performance.now(); freeLook = true; if (odd && ++Hold.no === 3) Hold.tell = performance.now() + 7000; clearTimeout(Hold.timer); if (Hold.tries < 2) { Hold.tries++; Hold.timer = setTimeout(lockMouse, 1300); } }
+function freeMouse() { if (document.pointerLockElement) { Hold.letGo = 1; document.exitPointerLock(); } }
+document.addEventListener('pointerlockchange', () => {
+  const l = document.pointerLockElement === cv, was = locked, mine = Hold.letGo; locked = l; Hold.asking = 0;
+  if (l) { freeLook = false; Hold.tries = Hold.no = Hold.x = Hold.y = 0; clearTimeout(Hold.timer); if (UI.scr || G.state !== 'play') freeMouse(); return; }   // it can arrive after a menu has opened
+  Hold.letGo = 0; if (mine) { if (!Pad.on) lockMouse(); return; }                                                                                              // the menu was closed again before the mouse was free
+  Hold.lost = performance.now(); if (was && !IN.touch && playing() && G.p && G.p.hp > 0) UI.open('pause');
+});
+document.addEventListener('pointerlockerror', () => { if (Hold.asking && Hold.act !== undefined) { const a = Hold.act; Hold.act = undefined; Hold.asking = 0; loose(a && performance.now() - Hold.lost > 1500); } });
 function look(dx, dy, k = 1) { const p = G.p; if (!p || UI.scr || G.hold) return; const s = .0023 * Cfg.sens * k * (R.cam.fov / 75); p.yaw += dx * s; p.pitch = clamp(p.pitch - dy * s * (Cfg.inv ? -1 : 1), -1.55, 1.55); }
 const playing = () => G.state === 'play' && !UI.scr && !G.hold;
-cv.addEventListener('mousemove', e => { if (locked || (freeLook && playing())) { if (Math.abs(e.movementX) < 500 && Math.abs(e.movementY) < 500) look(e.movementX, e.movementY); G.mx = e.clientX; G.my = e.clientY; moved = performance.now(); } });
-// Browsers often refuse to hold the mouse until the first click, so every click asks again.
-cv.addEventListener('mousedown', e => { if (IN.touch && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; Snd.start(); if (!playing()) return; setTouch(false); if (!locked && noLock < 3) { const first = !freeLook; lockMouse(true); if (first) return; } e.preventDefault(); if (e.button === 0) { IN.atk = 1; IN.atkp = 1; } else if (e.button === 2) { IN.use = 1; IN.usep = 1; } else if (e.button === 1) pickBlock(); });
+cv.addEventListener('mousemove', e => { if (locked || (freeLook && playing())) { const x = e.movementX, y = e.movementY; if (Math.abs(x) < 500 && Math.abs(y) < 500) look(x, y); G.mx = e.clientX; G.my = e.clientY; if (!locked) sidePush(x, y); } });
+// The mouse is loose, so its pointer stops at the side of the screen. A push against the side turns the view on a little, and it always comes to rest by itself.
+function sidePush(x, y) {
+  const f = clamp(Math.max(Math.abs(x), Hold.last) / 14, .3, 1), d = G.mx < 24 && x < 0 ? -1 : G.mx > innerWidth - 24 && x > 0 ? 1 : 0, v = G.my < 12 && y < 0 ? -1 : G.my > innerHeight - 12 && y > 0 ? 1 : 0; Hold.last = Math.abs(x);
+  if (d) Hold.x = d * Math.max(f, d * Hold.x); else if (x * Hold.x < 0) Hold.x = 0; if (v) Hold.y = v; else if (y * Hold.y < 0) Hold.y = 0;
+}
+function sideTurn(dt) { if (!Hold.x && !Hold.y) return; if (locked || !freeLook || !playing()) { Hold.x = Hold.y = 0; return; } look(Hold.x * 1100 * dt, Hold.y * 450 * dt); const k = Math.exp(-dt / .28); Hold.x *= k; Hold.y *= k; if (Math.abs(Hold.x) < .04) Hold.x = 0; if (Math.abs(Hold.y) < .04) Hold.y = 0; }
+cv.addEventListener('mousedown', e => { if (IN.touch && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; Snd.start(); if (!playing()) return; setTouch(false); if (!locked) { const first = !freeLook; lockMouse(true); if (first) return; } e.preventDefault(); if (e.button === 0) { IN.atk = 1; IN.atkp = 1; } else if (e.button === 2) { IN.use = 1; IN.usep = 1; } else if (e.button === 1) pickBlock(); });
 addEventListener('mouseup', e => { if (e.button === 0) IN.atk = 0; else if (e.button === 2) IN.use = 0; }); addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('wheel', e => { if (!playing()) return; e.preventDefault(); selHot(G.w.sel + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
 function selHot(i) { G.w.sel = fmod(i, 9); UI.dirty = 1; Snd.play('click'); }
@@ -18,6 +36,7 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' && e.target.type === 'text') { if (e.key === 'Enter' && UI.scr === 'new') UI.act('create'); if (e.key === 'Escape') e.target.blur(); return; } const c = e.code; if (e.repeat) { if (['Space', 'Tab'].includes(c)) e.preventDefault(); return; } KEY[c] = 1; Pad.on = false; if (G.state !== 'play') { if (c === 'Escape' && UI.scr && UI.scr !== 'title') UI.act('title'); return; } if (['Space', 'Tab', 'F2', 'F3', 'Slash', 'Quote', 'ArrowUp', 'ArrowDown'].includes(c) && !UI.scr) e.preventDefault(); if (e.ctrlKey || e.metaKey) return; if (G.hold) return;
   if (UI.scr) { if (UI.scr === 'death') return; if (c === 'Escape' || (c === 'KeyE' && ['inv', 'chest', 'furnace', 'trade'].includes(UI.scr)) || (c === 'KeyM' && UI.scr === 'map') || (c === 'KeyJ' && UI.scr === 'journal')) { e.preventDefault(); UI.back(); } return; }
   setTouch(false); switch (c) { case 'Space': IN.jumpP = 1; break; case 'KeyE': UI.open('inv'); break; case 'KeyM': UI.open('map'); break; case 'KeyJ': UI.open('journal'); break; case 'Escape': case 'KeyP': UI.open('pause'); break; case 'KeyQ': dropHeld(); break; case 'KeyW': { const t = performance.now(); if (t - (G.wt || 0) < 280) G.p.autoSprint = true; G.wt = t; break; } case 'F2': $('#hud').hidden = !$('#hud').hidden; G.hideHand = $('#hud').hidden; break; case 'F3': Cfg.fps = !Cfg.fps; saveCfg(); break; default: if (/^Digit[1-9]$/.test(c)) selHot(+c[5] - 1); }
+  if (!locked && Hold.no < 3) lockMouse(true);
 });
 addEventListener('keyup', e => { KEY[e.code] = 0; }); addEventListener('blur', () => { for (const k in KEY) KEY[k] = 0; IN.atk = IN.use = 0; });
 
@@ -26,7 +45,7 @@ function setTouch(on) { if (!!IN.touch === on) return; IN.touch = on ? 1 : null;
 const T = { mv: null, lk: null, btn: {} }, knob = $('#stick i'), stickE = $('#stick');
 function rayFrom(x, y) { const nx = x / innerWidth * 2 - 1, ny = 1 - y / innerHeight * 2, P = R.proj, V = R.view, a = nx / P[0], b = ny / P[5], d = [V[0] * a + V[1] * b - V[2], V[4] * a + V[5] * b - V[6], V[8] * a + V[9] * b - V[10]], l = Math.hypot(...d); return d.map(v => v / l); }
 cv.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse') return; e.preventDefault(); const lk = document.pointerLockElement; if (lk) document.exitPointerLock(); freeLook = false; Snd.start(); setTouch(true); if (lk) return; if (!playing()) return; const sr = stickE.getBoundingClientRect(), inS = e.clientX < Math.max(sr.right + 50, innerWidth * .34) && e.clientY > innerHeight * .4;
+  if (e.pointerType === 'mouse') return; e.preventDefault(); const lk = document.pointerLockElement; freeMouse(); freeLook = false; Snd.start(); setTouch(true); if (lk) return; if (!playing()) return; const sr = stickE.getBoundingClientRect(), inS = e.clientX < Math.max(sr.right + 50, innerWidth * .34) && e.clientY > innerHeight * .4;
   if (inS && !T.mv) { T.mv = { id: e.pointerId, x: sr.left + sr.width / 2, y: sr.top + sr.height / 2 }; if (Math.hypot(e.clientX - T.mv.x, e.clientY - T.mv.y) > 74) { T.mv.x = e.clientX; T.mv.y = e.clientY; } moveStick(e); } else if (!T.lk) { T.lk = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), mode: 0 }; }
 });
 function moveStick(e) { let dx = (e.clientX - T.mv.x) / 52, dy = (e.clientY - T.mv.y) / 52; const l = Math.hypot(dx, dy); T.sprint = l > 1.45 && dy < -.8; if (l > 1) { dx /= l; dy /= l; } T.x = dx; T.y = -dy; knob.style.transform = `translate(${dx * 40}px,${dy * 40}px)`; }
@@ -38,12 +57,11 @@ function btnUp(t) { if (t === 'jump') T.jump = 0; else if (t === 'down') T.down 
 $('#hot').addEventListener('pointerdown', e => { const b = e.target.closest('[data-hot]'); if (b && G.w) { if (IN.touch && G.w.sel === +b.dataset.hot && performance.now() - (T.ht || 0) < 350) UI.open('inv'); T.ht = performance.now(); selHot(+b.dataset.hot); e.preventDefault(); } }); $('#goal').addEventListener('click', () => UI.open('journal'));
 for (const n of ['touchstart', 'touchmove', 'gesturestart', 'dblclick']) document.addEventListener(n, e => { if (!e.target.closest || !e.target.closest('#screen')) e.preventDefault(); }, { passive: false });
 
-// Where the mouse can never be held, pushing it against the side of the window turns a little further. It stops by itself, so the view can never keep spinning.
-const edgeTurns = now => freeLook && !locked && noLock >= 3 && playing() && G.mx !== undefined && now - moved < 700;
+function grabHint() { const now = performance.now(), n = freeLook && !locked && !IN.touch && !Pad.on && playing() ? Hold.no >= 3 ? (now < Hold.tell ? 2 : 0) : now - Hold.since > 700 ? 1 : 0 : 0; if (n === Hold.hint) return; Hold.hint = n; const e = $('#grab'); e.hidden = !n; if (n) e.textContent = n === 1 ? 'Click to look around freely' : 'Push the mouse against the side to keep turning'; }
 function pollInput(dt) {
   const k = KEY, t = IN.touch; IN.mx = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0); IN.mz = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0); IN.jump = k.Space; IN.crouch = k.KeyC || k.ControlLeft; IN.sprint = k.ShiftLeft || k.ShiftRight;
   if (t) { IN.mx += T.x || 0; IN.mz += T.y || 0; IN.jump = T.jump; IN.crouch = T.down || (T.sneak && !G.p.fly); IN.sprint = T.sprint; $('[data-t=down]').classList.toggle('on', !!(T.sneak && !G.p.fly) || !!T.down); const l = T.lk; if (l && l.mode === 0 && performance.now() - l.t > 230) { l.mode = 2; IN.ray = rayFrom(l.x, l.y); IN.atk = 1; IN.atkp = 1; } else if (l && l.mode === 2) IN.ray = rayFrom(l.x, l.y); if (T.tap) { IN.ray = T.tap.ray; aim(); const m = G.hitMob; if (m && !m.d.npc) IN.atkp = 1; else IN.usep = 1; T.tap = null; T.clear = 1; } }
-  cv.style.cursor = freeLook && playing() ? 'none' : ''; if (edgeTurns(performance.now()) && !t) { const ex = G.mx < 24 ? -1 : G.mx > innerWidth - 24 ? 1 : 0; if (ex) look(ex * 620 * dt, 0); }
+  cv.style.cursor = freeLook && playing() ? 'none' : ''; sideTurn(dt); grabHint();
   let gp = null; try { gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean); } catch (e) { } if (!gp) return; const b = i => gp.buttons[i] && gp.buttons[i].value > .35, pr = i => b(i) && !Pad.prev[i], dz = v => Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84; const any = gp.buttons.some(q => q.pressed) || gp.axes.some(a => Math.abs(a) > .3); if (any && !Pad.on) { Pad.on = true; setTouch(false); }
   if (Pad.on) { if (UI.scr) { const mv = pr(12) ? [0, -1] : pr(13) ? [0, 1] : pr(14) ? [-1, 0] : pr(15) ? [1, 0] : null; if (mv) padNav(mv); if (pr(0) && document.activeElement) document.activeElement.click(); if (pr(2) && document.activeElement && document.activeElement.dataset.sl) { UI.click(document.activeElement.dataset.sl, false, true); UI.cursor(); } if ((pr(1) || (pr(3) && UI.scr !== 'pause')) && UI.scr !== 'death' && UI.scr !== 'title') UI.back(); } else if (playing()) { IN.mx += dz(gp.axes[0]); IN.mz -= dz(gp.axes[1]); const lx = dz(gp.axes[2]), ly = dz(gp.axes[3]); look(lx * Math.abs(lx) * 1500 * dt, ly * Math.abs(ly) * 1000 * dt); IN.jump = IN.jump || b(0); if (pr(0)) IN.jumpP = 1; IN.crouch = IN.crouch || b(1); IN.sprint = IN.sprint || b(10) || Math.hypot(gp.axes[0], gp.axes[1]) > .96; const rt = b(7), lt = b(6); if (rt && !Pad.prev[7]) IN.atkp = 1; IN.atk = rt ? 1 : Pad.prev[7] ? 0 : IN.atk; if (lt && !Pad.prev[6]) IN.usep = 1; IN.use = lt ? 1 : Pad.prev[6] ? 0 : IN.use; if (pr(4)) selHot(G.w.sel - 1); if (pr(5)) selHot(G.w.sel + 1); if (pr(3)) UI.open('inv'); if (pr(8)) UI.open('map'); if (pr(9)) UI.open('pause'); if (pr(13)) dropHeld(); } } Pad.prev = gp.buttons.map(q => q.value > .35);
 }
