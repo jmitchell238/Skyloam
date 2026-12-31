@@ -102,6 +102,14 @@ t('hub: from address', cameFromHub('', '?from=hub', null)); t('hub: from the hub
   const y0 = never.yaw(); never.side(40); never.pass(1500); const y1 = never.yaw(); never.pass(5000); t('mouse: a push against the side turns the view on', y1 - y0 > 150 && y1 - y0 < 500); t('mouse: and the view comes to rest', never.yaw() === y1); never.side(40); never.side(-3); const y2 = never.yaw(); never.pass(500); t('mouse: moving back stops it at once', never.yaw() === y2 || never.yaw() < y2);
 }
 
+// ---- Tab and the map
+{
+  const ip = rd('src/88-input.js'), a = ip.indexOf('const ARROW ='), src = ip.slice(a, ip.indexOf("addEventListener('keyup'"));
+  const press = (scr, code, extra = {}) => vm.runInNewContext(`let fn, log = []; const KEY = {}, Pad = {}, IN = {}, G = { state: 'play', w: { sel: 0 }, p: {} }, Hold = { no: 0 }, locked = true, Cfg = {}, performance = { now: () => 0 }, UI = { scr: ${JSON.stringify(scr)}, open(n) { log.push('open ' + n); }, back() { log.push('back'); } }, padNav = d => log.push('move ' + d), setTouch = () => { }, selHot = () => { }, addEventListener = (n, f) => { fn = f; }; ${src}; fn(Object.assign({ code: ${JSON.stringify(code)}, target: { tagName: 'BODY' }, preventDefault() { log.push('stop'); } }, ${JSON.stringify(extra)})); log.join()`);
+  t('Tab opens the map, also while sprinting', press(null, 'Tab') === 'stop,open map' && press(null, 'Tab', { shiftKey: true }) === 'stop,open map'); t('Tab and M both close the map', press('map', 'Tab') === 'stop,back' && press('map', 'KeyM') === 'stop,back'); t('M still opens the map', press(null, 'KeyM') === 'open map');
+  t('Tab is left alone in the other menus', ['inv', 'chest', 'furnace', 'trade', 'journal', 'pause', 'settings', 'help'].every(n => press(n, 'Tab') === '')); t('Alt, Ctrl and a held Tab do not open the map', !/open/.test(press(null, 'Tab', { altKey: true }) + press(null, 'Tab', { ctrlKey: true }) + press(null, 'Tab', { repeat: true }))); t('arrow keys reach the buttons on the map', press('map', 'ArrowLeft') === 'stop,move -1,0');
+}
+
 // ---- piles on the ground: how many are shown, and that none hides inside another
 {
   const e = rd('src/74-entities.js'), c = vm.runInNewContext(e.slice(e.indexOf('const PILE ='), e.indexOf('const inPile =')) + ';({ PILE, pileSize })'); t('piles: 1 to 5 show their true number', [1, 2, 3, 4, 5].every(n => c.pileSize(n) === n)); let up = 1; for (let n = 2; n <= 64; n++) if (c.pileSize(n) < c.pileSize(n - 1) || c.pileSize(n) > c.PILE.length) up = 0; t('piles: more never looks like less', up === 1);
