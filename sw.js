@@ -1,7 +1,7 @@
 // Skyloam service worker: keeps a copy of the game so it opens with no connection.
 // CACHE is written by "node build.mjs site" from GAME_VERSION in js/config.js.
 // Worlds are not in here. They live in IndexedDB ("skyloam"), which an update never touches.
-const CACHE = 'skyloam-0.1.010';
+const CACHE = 'skyloam-0.1.011';
 const WAIT = 4000;   // on a weak connection, open the saved copy after this long
 
 const ASSETS = [

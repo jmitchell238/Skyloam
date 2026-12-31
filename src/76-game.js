@@ -136,5 +136,14 @@ function updateCam(dt) {
   if (G.topMoved || Math.abs((G.tx || 1e9) - c.x) > 3 || Math.abs((G.tz || 1e9) - c.z) > 3) { G.topMoved = 0; G.tx = c.x; G.tz = c.z; const X = Math.floor(c.x), Z = Math.floor(c.z); for (let z = Z - 18; z <= Z + 18; z++) for (let x = X - 18; x <= X + 18; x++) { const q = getCh(x, z); R.topData[(x & 63) + (z & 63) * 64] = q ? Math.min(255, q.map[((x & 31) + (z & 31) * 32) * 2 + 1]) : 0; } R.topDirty = 1; }
 }
 let saving = null, saveMore = false;
-function save() { if (saving) { saveMore = true; return saving; } return saving = saveNow().then(async () => { while (saveMore) { saveMore = false; await saveNow(); } saving = null; }); }
-async function saveNow() { if (!G.w || !G.p || G.state !== 'play') return; const w = G.w, p = G.p; w.pos = [p.x, p.y, p.z, p.yaw, p.pitch]; w.hp = p.hp; w.food = p.food; w.air = p.air; w.fly = p.fly; w.last = Date.now(); try { const ok = await Store.put(packWorld(w)); await Store.kv('last', w.id); if (!ok && !G.warned) { G.warned = 1; toast('This browser would not keep the save. Leave this tab open.'); } } catch (e) { } }
+function save() { if (saving) { saveMore = true; return saving; } return saving = saveNow().then(async () => { while (saveMore) { saveMore = false; await saveNow(); } }).finally(() => { saving = null; }); }
+async function saveNow() {
+  if (!G.w || !G.p || G.state !== 'play' || G.w.other) return; const w = G.w, p = G.p; w.pos = [p.x, p.y, p.z, p.yaw, p.pitch]; w.hp = p.hp; w.food = p.food; w.air = p.air; w.fly = p.fly; const at = w.last = Date.now(); G.savedAt = performance.now(); G.unsaved = 0; let ok = false;
+  try { ok = await Store.put(packWorld(w)); } catch (e) { Store.err = String(e && e.name || e); } if (ok === true) w.had = at; else if (ok === 'other') w.other = 1; else G.unsaved = 1; keepNote(ok === true ? '' : ok || 'no');
+}
+// A line that stays up for as long as something is not stored. A message that fades could be missed.
+let kept = '';
+function keepNote(s) { if (s === kept) return; const was = kept, e = $('#keep'); kept = s; e.hidden = !s; e.textContent = s === 'other' ? 'This world is open in another window, so nothing you do here is saved. Close this one and carry on there.' : s ? 'Your world is not being saved. Keep this window open. Skyloam is still trying.' : ''; if (was === 'no' && !s) toast('Your world is saved again'); }
+async function saveAgain() {                                                 // on the title screen: worlds that are still only in memory, or could not be read
+  if (saveAgain.on || !(Store.mem.size || Store.unread)) return; saveAgain.on = 1; const now = () => [Store.unread, Store.mem.size, UI.last && UI.last.id].join(), was = now(); try { for (const w of [...Store.mem.values()]) await Store.put(w); await lastWorld(); if (UI.scr === 'title' && G.state === 'title' && now() !== was) UI.open('title'); if (G.state === 'title') keepNote(Store.mem.size ? 'no' : ''); } finally { saveAgain.on = 0; }
+}

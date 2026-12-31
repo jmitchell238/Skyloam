@@ -2,7 +2,7 @@
 const G = { state: 'boot', chunks: new Map(), w: null, q: [], mobs: [], drops: [], shots: [], falls: [], parts: [], time: 0, dt: 0, near: [], msgs: [] };
 const getCh = (x, z) => G.chunks.get(ckey(x >> 5, z >> 5));
 function getB(x, y, z) { if (y < 0) return B.BEDROCK; if (y >= CH) return 0; const c = getCh(x, z); return c ? c.blocks[(x & 31) + (z & 31) * CS + y * LAYER] : B.BEDROCK; }
-function noteEdit(x, y, z, id) { const k = ckey(x >> 5, z >> 5); let m = G.w.edits.get(k); if (!m) G.w.edits.set(k, m = new Map()); m.set((x & 31) + (z & 31) * CS + y * LAYER, id); m.pk = null; const c = G.chunks.get(k); if (!c) return; const i = ((x & 31) + (z & 31) * CS), mp = c.map; if (y >= mp[i * 2 + 1]) { let q = Math.min(CH - 1, y); while (q > 0 && !c.blocks[i + q * LAYER]) q--; mp[i * 2] = c.blocks[i + q * LAYER]; mp[i * 2 + 1] = q; G.topMoved = 1; } }
+function noteEdit(x, y, z, id) { const k = ckey(x >> 5, z >> 5); let m = G.w.edits.get(k); if (!m) G.w.edits.set(k, m = new Map()); m.set((x & 31) + (z & 31) * CS + y * LAYER, id); m.pk = null; G.unsaved = 1; const c = G.chunks.get(k); if (!c) return; const i = ((x & 31) + (z & 31) * CS), mp = c.map; if (y >= mp[i * 2 + 1]) { let q = Math.min(CH - 1, y); while (q > 0 && !c.blocks[i + q * LAYER]) q--; mp[i * 2] = c.blocks[i + q * LAYER]; mp[i * 2 + 1] = q; G.topMoved = 1; } }
 function setB(x, y, z, id) { if (y < 1 || y >= CH - 1) return; const c = getCh(x, z); if (!c) return; const i = (x & 31) + (z & 31) * CS + y * LAYER; if (c.blocks[i] === id) return; c.blocks[i] = id; noteEdit(x, y, z, id); G.q.push(x, y, z, id); }
 function flushEdits() { if (G.q.length && G.worker) { G.worker.postMessage({ t: 'edit', list: G.q }); G.q = []; } }
 const pkey = (x, y, z) => x + ',' + y + ',' + z;
@@ -49,13 +49,28 @@ function raycast(o, d, max, fluid = false) {
   for (let i = 0; i < 200 && t <= max; i++) { const id = getB(x, y, z); if (id) { if (fluid && FLUID[id] === 8) return { x, y, z, id, t, n: [0, 1, 0], box: [0, 0, 0, 1, .875, 1], p: o.map((v, k) => v + d[k] * t) }; if (SHAPE[id] === SH.STAIR) { const h = rayStair(o, d, id, x, y, z); if (h && h.t <= max) return h; } else { const b = sbox(id, x, y, z); if (b) { const h = rayBox(o, d, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]); if (h && h.t <= max) { const n = [0, 0, 0]; if (h.ax >= 0) n[h.ax] = h.sg; else n[1] = 1; return { x, y, z, id, t: h.t, n, box: b, p: o.map((v, k) => v + d[k] * h.t) }; } } } } if (tx < ty && tx < tz) { t = tx; tx += dx; x += sx; } else if (ty < tz) { t = ty; ty += dy; y += sy; } else { t = tz; tz += dz; z += sz; } } return null;
 }
 
-// ---------------------------------------------------------------- saves live in this browser (IndexedDB), with a memory fallback
+// ---------------------------------------------------------------- saves live in this browser (IndexedDB)
+// When the browser won't store them, worlds wait in memory, the player is told, and the game keeps trying. ok: the storage is open. err: why the last try failed.
 const Store = {
-  db: null, mem: new Map(), ok: false,
-  async open() { try { this.db = await new Promise((res, rej) => { const r = indexedDB.open('skyloam', 1); r.onupgradeneeded = () => { r.result.createObjectStore('worlds', { keyPath: 'id' }); r.result.createObjectStore('kv'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); setTimeout(() => rej(new Error('timeout')), 4000); }); this.ok = true; } catch (e) { this.ok = false; } },
-  tx(s, m, f) { return new Promise((res, rej) => { const t = this.db.transaction(s, m), r = f(t.objectStore(s)); t.oncomplete = () => res(r && r.result); t.onerror = t.onabort = () => rej(t.error); }); },
-  async put(w) { if (!this.ok) { this.mem.set(w.id, w); return true; } try { await this.tx('worlds', 'readwrite', s => s.put(w)); return true; } catch (e) { this.mem.set(w.id, w); return false; } },
-  async all() { if (!this.ok) return [...this.mem.values()]; try { const l = await this.tx('worlds', 'readonly', s => s.getAll()); return l.concat([...this.mem.values()].filter(m => !l.some(q => q.id === m.id))); } catch (e) { return [...this.mem.values()]; } },
+  db: null, mem: new Map(), ok: false, err: '', wait: null, me: Math.random().toString(36).slice(2), WAIT: 4000, SLOW: 8000,
+  connect() {                                                                // one try at a time, and a late answer still counts
+    if (this.wait) return this.wait; return this.wait = new Promise(res => { const no = e => { this.err = String(e && (e.name || e.message) || 'closed'); this.wait = null; res(false); }; let r; try { r = indexedDB.open('skyloam', 1); } catch (e) { return no(e); }
+      r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains('worlds')) d.createObjectStore('worlds', { keyPath: 'id' }); if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv'); }; r.onerror = () => no(r.error);
+      r.onsuccess = () => { const d = this.db = r.result; this.ok = true; this.err = ''; this.wait = null; d.onclose = () => { if (this.db === d) this.lost('closed'); }; d.onversionchange = () => { d.close(); if (this.db === d) this.lost('closed'); }; res(true); }; });
+  },
+  open() { return this.ok ? Promise.resolve(true) : Promise.race([this.connect(), new Promise(r => setTimeout(r, this.WAIT, false))]); },
+  lost(e) { this.ok = false; this.db = null; this.err = String(e); },
+  tx(s, m, f) {                                                              // a try that never answers counts as failed, and the next one starts with a fresh connection
+    return new Promise((res, rej) => { const d = this.db, late = setTimeout(() => { if (this.db === d) this.lost('no answer'); try { d.close(); } catch (e) { } rej(new Error('no answer')); }, this.SLOW), end = (g, v) => { clearTimeout(late); g(v); }; let t, r; try { t = d.transaction(s, m); r = f(t.objectStore(s), t); } catch (e) { if (e.name === 'InvalidStateError' && this.db === d) this.lost('closed'); return end(rej, e); } t.oncomplete = () => end(res, r && r.result); t.onerror = t.onabort = () => end(rej, t.error || new Error('stopped')); });
+  },
+  // true: stored. false: only in memory. 'other': another window has gone on with this world, and its copy is left alone.
+  async put(w) {
+    const keep = e => { this.err = String(e && (e.name || e.message) || e); this.mem.set(w.id, w); return false; }; if (!this.ok && !await this.open()) return keep(this.err || 'no answer'); let other = 0;
+    try { await this.tx('worlds', 'readwrite', (s, t) => { const g = s.get(w.id); g.onsuccess = () => { const o = g.result; if (o && o.by && o.by !== this.me && o.last > (w.had || 0)) { other = 1; return; } const c = Object.assign({}, w, { by: this.me }); delete c.had; try { s.put(c); if (t.commit) t.commit(); } catch (e) { this.err = e.name; t.abort(); } }; }); if (other) return 'other'; this.mem.delete(w.id); this.err = ''; return true; } catch (e) { return keep(e); }
+  },
+  // Opens a world as it is stored now, and marks it as this window's. A window that had it open before sees that and stops saving over it.
+  async take(w) { if (this.mem.has(w.id)) return this.mem.get(w.id); let o = null; if (await this.open()) try { await this.tx('worlds', 'readwrite', s => { const g = s.get(w.id); g.onsuccess = () => { if (!g.result) return; o = g.result; o.by = this.me; o.last = Math.max(Date.now(), o.last + 1); s.put(o); }; }); } catch (e) { o = null; } return o || w; },
+  async all() { let l = []; if (await this.open()) try { l = await this.tx('worlds', 'readonly', s => s.getAll()); this.unread = false; } catch (e) { this.unread = true; } else this.unread = true; return l.filter(q => !this.mem.has(q.id)).concat([...this.mem.values()]); },
   async del(id) { this.mem.delete(id); if (this.ok) try { await this.tx('worlds', 'readwrite', s => s.delete(id)); await this.kv('tiles:' + id, null); } catch (e) { } },
   async kv(k, v) { try { if (v === undefined) return this.ok ? await this.tx('kv', 'readonly', s => s.get(k)) : undefined; if (this.ok) { await this.tx('kv', 'readwrite', s => v === null ? s.delete(k) : s.put(v, k)); return true; } } catch (e) { } },
 };
@@ -64,4 +79,5 @@ function packWorld(w) { const e = []; for (const [k, m] of w.edits) { let a = m.
 const TILES = { dirty: 0, kept: null };
 async function saveTiles() { const w = G.w; if (!w || !TILES.dirty) return; TILES.dirty = 0; const k = Object.keys(w.tiles), a = new Uint16Array(k.length * 1024); k.forEach((q, i) => a.set(w.tiles[q], i * 1024)); if (Store.ok && await Store.kv('tiles:' + w.id, { k, a })) TILES.kept = w.id; }
 async function loadTiles(w) { TILES.kept = null; TILES.dirty = 1; const m = await Store.kv('tiles:' + w.id); if (!m || !m.k) return; m.k.forEach((q, i) => { if (!w.tiles[q]) w.tiles[q] = m.a.subarray(i * 1024, i * 1024 + 1024); }); if (G.w === w) TILES.kept = w.id; }
-function unpackWorld(o) { const m = new Map(); for (const [k, a] of o.edits || []) { const q = new Map(); for (let i = 0; i < a.length; i += 2) q.set(a[i], a[i + 1]); m.set(k, q); } return Object.assign({}, o, { edits: m }); }
+function keepData() { try { navigator.storage.persist().catch(() => { }); } catch (e) { } }   // asks the browser not to throw worlds away when the disk fills up. It does not stop a browser set to erase sites on closing.
+function unpackWorld(o) { const m = new Map(); for (const [k, a] of o.edits || []) { const q = new Map(); for (let i = 0; i < a.length; i += 2) q.set(a[i], a[i + 1]); m.set(k, q); } const w = Object.assign({}, o, { edits: m, had: o.had || o.last }); delete w.other; return w; }
