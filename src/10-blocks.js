@@ -123,6 +123,8 @@ const SLABS = [['OAK', 'Oak', 'plank_oak', 'wood'], ['PINE', 'Pine', 'plank_pine
 for (const [n, l, t, s] of SLABS) bld(n + 'SLAB', l + ' slab', { shape: S.SLAB, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: s === 'wood' ? 0 : 1, mat: s === 'wood' ? 8 : 0 });
 for (const [n, l, t, s] of SLABS) for (let i = 0; i < 4; i++) bld(n + 'STAIR' + (i || ''), l + ' stairs', { shape: S.STAIR, dir: i, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: s === 'wood' ? 0 : 1, drop: n + 'STAIR', hidden: i > 0, mat: s === 'wood' ? 8 : 0 });
 for (const [n, l, t, s] of [['OAK', 'Oak', 'plank_oak', 'wood'], ['PINE', 'Pine', 'plank_pine', 'wood'], ['STONE', 'Stone', 'brickstone', 'stone']]) bld(n + 'FENCE', l + (n === 'STONE' ? ' wall' : ' fence'), { shape: S.FENCE, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: 0 });
+// Upside-down stairs. A saved world holds block numbers, so new blocks only ever go here, after the last one.
+for (const [n, l, t, s] of SLABS) for (let i = 0; i < 4; i++) { const k = n + 'STAIR' + (i || ''); BL[B[k]].flip = bld(n + 'STAIRU' + (i || ''), l + ' stairs', { shape: S.STAIR, dir: i, up: 1, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: s === 'wood' ? 0 : 1, drop: n + 'STAIR', hidden: true, mat: s === 'wood' ? 8 : 0 }); }
 
 for (const d of BL) { if (d.front) d.ft = tid(d.front); if (d.drop === undefined) d.drop = d.name; }
 const N_BLOCKS = BL.length;
@@ -132,6 +134,19 @@ for (const d of BL) {
   WATERQ[i] = (d.fluid && !d.lava) || d.water ? 1 : 0;
   ATTEN[i] = d.opaque ? 15 : d.leaf ? 2 : WATERQ[i] ? 2 : d.lava ? 3 : 1;
   if (d.light) EMIT[i] = d.light[0] << 8 | d.light[1] << 4 | d.light[2];
+}
+// Stairs that meet at a corner join up. The shape comes from the stairs next to it, so it is never saved, and drawing, bumping into it and pointing at it all use the same boxes.
+// The step fills some of the four quarters of the block: bit x + 2z. HALFQ: the two quarters on the high side, by direction. at(k): the block next to it in direction k.
+const HALFQ = [10, 12, 5, 3];
+function stairQuarters(id, at) {
+  const d = BL[id], f = d.dir, way = k => { const i = at(k); return SHAPE[i] === SH.STAIR && !BL[i].up === !d.up ? BL[i].dir : -1; }, m = HALFQ[f], a = way(f), b = way(f + 2 & 3);
+  if (a >= 0 && (a ^ f) & 1 && way(a + 2 & 3) !== f) return m & HALFQ[a];      // behind the high side: an outer corner, one quarter left
+  if (b >= 0 && (b ^ f) & 1 && way(b) !== f) return m | HALFQ[b];              // in front of the low side: an inner corner, one quarter more
+  return m;
+}
+function stairBoxes(id, at) {                                                 // in half blocks
+  const d = BL[id], y = d.up ? 0 : 1, q = stairQuarters(id, at), r = [[0, 1 - y, 0, 2, 2 - y, 2]], h = HALFQ[d.dir], add = m => { let x0 = 2, z0 = 2, x1 = 0, z1 = 0; for (let i = 0; i < 4; i++) if (m >> i & 1) { x0 = Math.min(x0, i & 1); x1 = Math.max(x1, (i & 1) + 1); z0 = Math.min(z0, i >> 1); z1 = Math.max(z1, (i >> 1) + 1); } r.push([x0, y, z0, x1, y + 1, z1]); };
+  add(q & h); if (q & ~h) add(q & ~h); r.q = q; return r;
 }
 const isSource = id => id === B.WATER || id === B.LAVA;
 

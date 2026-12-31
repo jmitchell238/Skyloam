@@ -314,9 +314,14 @@ in vec2 vUV; in float vA; flat in float vS; out vec4 oC; void main(){ vec3 l=uAm
 // selection box and cracks
 GLS.boxV = COMMON + `uniform vec3 uA,uB; out vec3 vL3; const vec3 C[8]=vec3[8](vec3(0,0,0),vec3(1,0,0),vec3(1,0,1),vec3(0,0,1),vec3(0,1,0),vec3(1,1,0),vec3(1,1,1),vec3(0,1,1)); const int I[36]=int[36](0,1,5,0,5,4, 1,2,6,1,6,5, 2,3,7,2,7,6, 3,0,4,3,4,7, 4,5,6,4,6,7, 3,2,1,3,1,0);
 void main(){ vec3 c=C[I[gl_VertexID]]; vL3=c; gl_Position=uVP*vec4(mix(uA,uB,c),1.); gl_Position.z-=.0006*gl_Position.w; }`;
-GLS.boxF = COMMON + `uniform vec3 uA,uB; uniform float uCrack; in vec3 vL3; out vec4 oC;
+// uFull: for stairs, which eighths of the block are solid. Lines go only where the shape really has an edge.
+GLS.boxF = COMMON + `uniform vec3 uA,uB,uO; uniform float uCrack; uniform int uFull; in vec3 vL3; out vec4 oC;
+bool full(ivec3 c){ return all(greaterThanEqual(c,ivec3(0)))&&all(lessThan(c,ivec3(2)))&&((uFull>>(c.x+c.y*2+c.z*4))&1)==1; }
 vec2 hh(vec2 p){ return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5); }
-void main(){ vec3 s=uB-uA; vec3 e=min(vL3,1.-vL3)*s; vec3 a=abs(vL3-.5); vec2 q,u; if(a.x>.4999){ q=e.yz; u=vL3.zy; } else if(a.y>.4999){ q=e.xz; u=vL3.xz; } else { q=e.xy; u=vL3.xy; } float w=max(.012,fwidth(min(q.x,q.y))*1.2); float l=1.-smoothstep(w*.5,w,min(q.x,q.y)); float al=l*.75; vec3 c=vec3(.0); 
+void main(){ vec3 s=uB-uA; vec3 e=min(vL3,1.-vL3)*s; vec3 a=abs(vL3-.5); vec2 q,u; if(a.x>.4999){ q=e.yz; u=vL3.zy; } else if(a.y>.4999){ q=e.xz; u=vL3.xz; } else { q=e.xy; u=vL3.xy; } float w=max(.012,fwidth(min(q.x,q.y))*1.2); float l=1.-smoothstep(w*.5,w,min(q.x,q.y));
+  if(uFull>0){ vec3 P=(mix(uA,uB,vL3)-uO)*2.; ivec3 n=a.x>.4999?ivec3(vL3.x>.5?1:-1,0,0):a.y>.4999?ivec3(0,vL3.y>.5?1:-1,0):ivec3(0,0,vL3.z>.5?1:-1); ivec3 k=clamp(ivec3(floor(P-vec3(n)*.25)),ivec3(0),ivec3(1)); if(full(k+n)) discard; float d=9.;
+    for(int i=0;i<3;i++){ if(n[i]!=0) continue; float f=P[i]-float(k[i]); ivec3 g=k; g[i]+=f>.5?1:-1; if(!full(g)||full(g+n)) d=min(d,min(f,1.-f)*.5); } vec3 r=fwidth(P); w=max(.012,max(r.x,max(r.y,r.z))*.6); l=1.-smoothstep(w*.5,w,d); u=(n.x!=0?P.zy:n.y!=0?P.xz:P.xy)*.5; }
+  float al=l*.75; vec3 c=vec3(.0); 
   if(uCrack>0.){ vec2 p=u*4.5, g=floor(p); float f1=9.,f2=9.; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec2 o=g+vec2(i,j); float d=length(o+hh(o)-p); if(d<f1){ f2=f1; f1=d; } else f2=min(f2,d); } float cr=1.-smoothstep(.02,.07+uCrack*.08,f2-f1); cr*=smoothstep(uCrack*.95+.08,uCrack*.95-.12,length(u-.5)*1.35); al=max(al,cr*.82); } oC=vec4(c,al); }`;
 // temporal anti-aliasing, bloom, exposure, final grade
 GLS.taaF = COMMON + `

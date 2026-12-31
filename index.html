@@ -276,6 +276,8 @@ const SLABS = [['OAK', 'Oak', 'plank_oak', 'wood'], ['PINE', 'Pine', 'plank_pine
 for (const [n, l, t, s] of SLABS) bld(n + 'SLAB', l + ' slab', { shape: S.SLAB, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: s === 'wood' ? 0 : 1, mat: s === 'wood' ? 8 : 0 });
 for (const [n, l, t, s] of SLABS) for (let i = 0; i < 4; i++) bld(n + 'STAIR' + (i || ''), l + ' stairs', { shape: S.STAIR, dir: i, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: s === 'wood' ? 0 : 1, drop: n + 'STAIR', hidden: i > 0, mat: s === 'wood' ? 8 : 0 });
 for (const [n, l, t, s] of [['OAK', 'Oak', 'plank_oak', 'wood'], ['PINE', 'Pine', 'plank_pine', 'wood'], ['STONE', 'Stone', 'brickstone', 'stone']]) bld(n + 'FENCE', l + (n === 'STONE' ? ' wall' : ' fence'), { shape: S.FENCE, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: 0 });
+// Upside-down stairs. A saved world holds block numbers, so new blocks only ever go here, after the last one.
+for (const [n, l, t, s] of SLABS) for (let i = 0; i < 4; i++) { const k = n + 'STAIR' + (i || ''); BL[B[k]].flip = bld(n + 'STAIRU' + (i || ''), l + ' stairs', { shape: S.STAIR, dir: i, up: 1, tex: t, snd: s, tool: s === 'wood' ? 'axe' : 'pick', tier: s === 'wood' ? 0 : 1, drop: n + 'STAIR', hidden: true, mat: s === 'wood' ? 8 : 0 }); }
 
 for (const d of BL) { if (d.front) d.ft = tid(d.front); if (d.drop === undefined) d.drop = d.name; }
 const N_BLOCKS = BL.length;
@@ -285,6 +287,19 @@ for (const d of BL) {
   WATERQ[i] = (d.fluid && !d.lava) || d.water ? 1 : 0;
   ATTEN[i] = d.opaque ? 15 : d.leaf ? 2 : WATERQ[i] ? 2 : d.lava ? 3 : 1;
   if (d.light) EMIT[i] = d.light[0] << 8 | d.light[1] << 4 | d.light[2];
+}
+// Stairs that meet at a corner join up. The shape comes from the stairs next to it, so it is never saved, and drawing, bumping into it and pointing at it all use the same boxes.
+// The step fills some of the four quarters of the block: bit x + 2z. HALFQ: the two quarters on the high side, by direction. at(k): the block next to it in direction k.
+const HALFQ = [10, 12, 5, 3];
+function stairQuarters(id, at) {
+  const d = BL[id], f = d.dir, way = k => { const i = at(k); return SHAPE[i] === SH.STAIR && !BL[i].up === !d.up ? BL[i].dir : -1; }, m = HALFQ[f], a = way(f), b = way(f + 2 & 3);
+  if (a >= 0 && (a ^ f) & 1 && way(a + 2 & 3) !== f) return m & HALFQ[a];      // behind the high side: an outer corner, one quarter left
+  if (b >= 0 && (b ^ f) & 1 && way(b) !== f) return m | HALFQ[b];              // in front of the low side: an inner corner, one quarter more
+  return m;
+}
+function stairBoxes(id, at) {                                                 // in half blocks
+  const d = BL[id], y = d.up ? 0 : 1, q = stairQuarters(id, at), r = [[0, 1 - y, 0, 2, 2 - y, 2]], h = HALFQ[d.dir], add = m => { let x0 = 2, z0 = 2, x1 = 0, z1 = 0; for (let i = 0; i < 4; i++) if (m >> i & 1) { x0 = Math.min(x0, i & 1); x1 = Math.max(x1, (i & 1) + 1); z0 = Math.min(z0, i >> 1); z1 = Math.max(z1, (i >> 1) + 1); } r.push([x0, y, z0, x1, y + 1, z1]); };
+  add(q & h); if (q & ~h) add(q & ~h); r.q = q; return r;
 }
 const isSource = id => id === B.WATER || id === B.LAVA;
 
@@ -466,7 +481,7 @@ function model(d, x, y, z, p, wx, wy, wz, gt) {
     case SH.TORCH: { const a = d.att, uv = (f, q) => f === 2 ? [q[0] ? 9 : 7, 2] : f === 3 ? [8, 15] : [(f < 2 ? q[2] : q[0]) ? 9 : 7, q[1] ? 0 : 16], ox = a ? DXW[a - 1] * 6 : 0, oz = a ? DZW[a - 1] * 6 : 0, oy = a ? 4 : 0; box(S, d, x, y, z, p, 7 + ox, oy, 7 + oz, 9 + ox, 10 + oy, 9 + oz, t[2], { uv, ao: 3 }); break; }
     case SH.LANTERN: { const o = OPAQUE[pb[p + PA]] || SHAPE[pb[p + PA]] === SH.SLAB ? 6 : 0; box(S, d, x, y, z, p, 5, o, 5, 11, 8 + o, 11, t[2], { ao: 3, uv: (f, q) => f === 2 || f === 3 ? [1, 1] : [(f < 2 ? q[2] : q[0]) * 16, 16 - q[1] * 16] }); box(S, d, x, y, z, p, 6, 8 + o, 6, 10, 10 + o, 10, tid('nightglass')); break; }
     case SH.SLAB: box(S, d, x, y, z, p, 0, 0, 0, 16, 8, 16, t); break;
-    case SH.STAIR: { box(S, d, x, y, z, p, 0, 0, 0, 16, 8, 16, t); const q = d.dir; box(S, d, x, y, z, p, q === 0 ? 8 : 0, 8, q === 1 ? 8 : 0, q === 2 ? 8 : 16, 16, q === 3 ? 8 : 16, t, { skip: 8 }); break; }
+    case SH.STAIR: { const b = stairBoxes(id, k => pb[p + DX[k] + DZ[k] * PS]), join = d.up ? 4 : 8; for (let i = 0; i < b.length; i++) { const e = b[i].map(v => v * 8); box(S, d, x, y, z, p, ...e, t, { skip: i ? join | (i > 1 ? 1 << [0, 4, 1, 5][d.dir] : 0) : 0 }); } break; }
     case SH.FENCE: { const w = id === B.STONEFENCE, a = w ? 4 : 6, b = 16 - a; box(S, d, x, y, z, p, a, 0, a, b, 16, b, t); const con = q => { const i = pb[q]; return SHAPE[i] === SH.FENCE || (SOLID[i] && SHAPE[i] === 1); }; const rail = (x0, z0, x1, z1) => { if (w) box(S, d, x, y, z, p, x0, 0, z0, x1, 13, z1, t); else { box(S, d, x, y, z, p, x0, 12, z0, x1, 15, z1, t); box(S, d, x, y, z, p, x0, 5, z0, x1, 8, z1, t); } }; const e = w ? 5 : 7, g = 16 - e; if (con(p + 1)) rail(b, e, 16, g); if (con(p - 1)) rail(0, e, a, g); if (con(p + PS)) rail(e, b, g, 16); if (con(p - PS)) rail(e, 0, g, a); break; }
     case SH.DOOR: { const ax = d.dir & 1 ^ d.open, uv = (f, q) => { const s = (f < 2 ? q[2] : f > 3 ? q[0] : 0) * 16; return f === 2 || f === 3 ? [8, 1] : [s, 16 - q[1] * 16]; }; if (d.open) { const s = d.dir > 1 ? 13 : 0; ax ? box(S, d, x, y, z, p, 0, 0, s, 16, 16, s + 3, t[2], { uv }) : box(S, d, x, y, z, p, s, 0, 0, s + 3, 16, 16, t[2], { uv }); } else ax ? box(S, d, x, y, z, p, 0, 0, 6, 16, 16, 9, t[2], { uv }) : box(S, d, x, y, z, p, 6, 0, 0, 9, 16, 16, t[2], { uv }); break; }
     case SH.LADDER: { const k = d.dir, a = k === 0 ? [15, 0, 15, 16] : k === 2 ? [1, 16, 1, 0] : k === 1 ? [16, 15, 0, 15] : [0, 1, 16, 1]; quad(C, x, y, z, [a[0], a[1]], [a[2], a[3]], 0, 16, t[2], l, 0xffff, { wave: 0, mat: 8 }); break; }
@@ -1489,9 +1504,14 @@ in vec2 vUV; in float vA; flat in float vS; out vec4 oC; void main(){ vec3 l=uAm
 // selection box and cracks
 GLS.boxV = COMMON + `uniform vec3 uA,uB; out vec3 vL3; const vec3 C[8]=vec3[8](vec3(0,0,0),vec3(1,0,0),vec3(1,0,1),vec3(0,0,1),vec3(0,1,0),vec3(1,1,0),vec3(1,1,1),vec3(0,1,1)); const int I[36]=int[36](0,1,5,0,5,4, 1,2,6,1,6,5, 2,3,7,2,7,6, 3,0,4,3,4,7, 4,5,6,4,6,7, 3,2,1,3,1,0);
 void main(){ vec3 c=C[I[gl_VertexID]]; vL3=c; gl_Position=uVP*vec4(mix(uA,uB,c),1.); gl_Position.z-=.0006*gl_Position.w; }`;
-GLS.boxF = COMMON + `uniform vec3 uA,uB; uniform float uCrack; in vec3 vL3; out vec4 oC;
+// uFull: for stairs, which eighths of the block are solid. Lines go only where the shape really has an edge.
+GLS.boxF = COMMON + `uniform vec3 uA,uB,uO; uniform float uCrack; uniform int uFull; in vec3 vL3; out vec4 oC;
+bool full(ivec3 c){ return all(greaterThanEqual(c,ivec3(0)))&&all(lessThan(c,ivec3(2)))&&((uFull>>(c.x+c.y*2+c.z*4))&1)==1; }
 vec2 hh(vec2 p){ return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5); }
-void main(){ vec3 s=uB-uA; vec3 e=min(vL3,1.-vL3)*s; vec3 a=abs(vL3-.5); vec2 q,u; if(a.x>.4999){ q=e.yz; u=vL3.zy; } else if(a.y>.4999){ q=e.xz; u=vL3.xz; } else { q=e.xy; u=vL3.xy; } float w=max(.012,fwidth(min(q.x,q.y))*1.2); float l=1.-smoothstep(w*.5,w,min(q.x,q.y)); float al=l*.75; vec3 c=vec3(.0); 
+void main(){ vec3 s=uB-uA; vec3 e=min(vL3,1.-vL3)*s; vec3 a=abs(vL3-.5); vec2 q,u; if(a.x>.4999){ q=e.yz; u=vL3.zy; } else if(a.y>.4999){ q=e.xz; u=vL3.xz; } else { q=e.xy; u=vL3.xy; } float w=max(.012,fwidth(min(q.x,q.y))*1.2); float l=1.-smoothstep(w*.5,w,min(q.x,q.y));
+  if(uFull>0){ vec3 P=(mix(uA,uB,vL3)-uO)*2.; ivec3 n=a.x>.4999?ivec3(vL3.x>.5?1:-1,0,0):a.y>.4999?ivec3(0,vL3.y>.5?1:-1,0):ivec3(0,0,vL3.z>.5?1:-1); ivec3 k=clamp(ivec3(floor(P-vec3(n)*.25)),ivec3(0),ivec3(1)); if(full(k+n)) discard; float d=9.;
+    for(int i=0;i<3;i++){ if(n[i]!=0) continue; float f=P[i]-float(k[i]); ivec3 g=k; g[i]+=f>.5?1:-1; if(!full(g)||full(g+n)) d=min(d,min(f,1.-f)*.5); } vec3 r=fwidth(P); w=max(.012,max(r.x,max(r.y,r.z))*.6); l=1.-smoothstep(w*.5,w,d); u=(n.x!=0?P.zy:n.y!=0?P.xz:P.xy)*.5; }
+  float al=l*.75; vec3 c=vec3(.0); 
   if(uCrack>0.){ vec2 p=u*4.5, g=floor(p); float f1=9.,f2=9.; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec2 o=g+vec2(i,j); float d=length(o+hh(o)-p); if(d<f1){ f2=f1; f1=d; } else f2=min(f2,d); } float cr=1.-smoothstep(.02,.07+uCrack*.08,f2-f1); cr*=smoothstep(uCrack*.95+.08,uCrack*.95-.12,length(u-.5)*1.35); al=max(al,cr*.82); } oC=vec4(c,al); }`;
 // temporal anti-aliasing, bloom, exposure, final grade
 GLS.taaF = COMMON + `
@@ -1790,7 +1810,7 @@ class Renderer {
     const gl = this.gl, P = this.P, vis = this.vis, solid = (u, s, r) => { if (!s.r[1]) return; gl.uniform4f(u.uO, s.rx, s.ry, s.rz, r); gl.bindVertexArray(s.vao); this.faces(s.r, s.runs); }; gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); if (h.hand) h.hand();
     let u = this.use('solid'); for (const s of vis) solid(u, s, 1 / 16); gl.disable(gl.CULL_FACE); u = this.use('cut'); for (const s of vis) { this.draw(u, s, 1 / 16, 2, s.d < P.plant ? s.r[3] : s.r[17] + (s.d < P.card ? s.r[18] : 0)); if (P.fuzz && s.d < P.fuzz) this.draw(u, s, 1 / 16, 8); } gl.enable(gl.CULL_FACE); if (h.ents) h.ents('ent'); u = this.use('far'); for (const f of this.seen) solid(u, f, f.size === 128 ? .25 : .5);
   }
-  mark(h) { if (!h.sel) return; const gl = this.gl, c = this.cam; gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); const u = this.use('box'); gl.uniform3f(u.uA, h.sel.a[0] - c.x, h.sel.a[1] - c.y, h.sel.a[2] - c.z); gl.uniform3f(u.uB, h.sel.b[0] - c.x, h.sel.b[1] - c.y, h.sel.b[2] - c.z); gl.uniform1f(u.uCrack, h.sel.crack || 0); gl.bindVertexArray(this.emptyVAO); gl.enable(gl.CULL_FACE); gl.drawArrays(gl.TRIANGLES, 0, 36); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.depthMask(true); }
+  mark(h) { if (!h.sel) return; const gl = this.gl, c = this.cam; gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); const u = this.use('box'); const q = h.sel, box = (a, b) => { gl.uniform3f(u.uA, a[0] - c.x, a[1] - c.y, a[2] - c.z); gl.uniform3f(u.uB, b[0] - c.x, b[1] - c.y, b[2] - c.z); gl.drawArrays(gl.TRIANGLES, 0, 36); }; gl.uniform1f(u.uCrack, q.crack || 0); gl.uniform1i(u.uFull, q.parts ? q.full : 0); gl.bindVertexArray(this.emptyVAO); gl.enable(gl.CULL_FACE); if (q.parts) { const [x, y, z] = q.at, e = .003; gl.uniform3f(u.uO, x - c.x, y - c.y, z - c.z); for (const b of q.parts) box([x + b[0] - e, y + b[1] - e, z + b[2] - e], [x + b[3] + e, y + b[4] + e, z + b[5] + e]); } else box(q.a, q.b); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.depthMask(true); }
   water() { let u = this.use('water'); for (const s of this.vis) this.draw(u, s, 1 / 16, 6); u = this.use('farwater'); for (const f of this.seen) this.draw(u, f, f.size === 128 ? .25 : .5, 6); }
   thin(h) {                                                                 // glass and ice, particles, rain
     const gl = this.gl, vis = this.vis, e = this.env; gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.CULL_FACE); const u = this.use('alpha'); for (let i = vis.length - 1; i >= 0; i--) this.draw(u, vis[i], 1 / 16, 4); gl.disable(gl.CULL_FACE);
@@ -1930,7 +1950,7 @@ const FULL = [[0, 0, 0, 1, 1, 1]];
 function cboxes(id, x, y, z) {
   const d = BL[id]; if (!d.solid) return null; switch (d.shape) {
     case SH.CUBE: return FULL; case SH.SLAB: return [[0, 0, 0, 1, .5, 1]]; case SH.LOW: return [[0, 0, 0, 1, .9375, 1]]; case SH.BED: return [[0, 0, 0, 1, .56, 1]]; case SH.CHEST: return [[.06, 0, .06, .94, .88, .94]]; case SH.CACTUS: return [[.06, 0, .06, .94, 1, .94]]; case SH.LANTERN: return [[.3, 0, .3, .7, .6, .7]]; case SH.WAY: return [[.06, 0, .06, .94, 1, .94]];
-    case SH.STAIR: { const q = d.dir; return [[0, 0, 0, 1, .5, 1], [q === 0 ? .5 : 0, .5, q === 1 ? .5 : 0, q === 2 ? .5 : 1, 1, q === 3 ? .5 : 1]]; }
+    case SH.STAIR: return stairBoxes(id, k => getB(x + DX[k], y, z + DZ[k])).map(b => b.map(v => v / 2));
     case SH.FENCE: { const c = (a, b) => { const i = getB(x + a, y, z + b); return SHAPE[i] === SH.FENCE || (SOLID[i] && SHAPE[i] === 1); }, r = [[.36, 0, .36, .64, 1.5, .64]]; if (c(1, 0)) r.push([.5, 0, .4, 1, 1.5, .6]); if (c(-1, 0)) r.push([0, 0, .4, .5, 1.5, .6]); if (c(0, 1)) r.push([.4, 0, .5, .6, 1.5, 1]); if (c(0, -1)) r.push([.4, 0, 0, .6, 1.5, .5]); return r; }
     case SH.DOOR: { const ax = d.dir & 1; return ax ? [[0, 0, .37, 1, 1, .57]] : [[.37, 0, 0, .57, 1, 1]]; }
   } return FULL;
@@ -1957,9 +1977,14 @@ function sweep(e, dx, dy, dz, step = 0) {
 }
 const free = (x, y, z, w, h) => gather(x - w, y, z - w, x + w, y + h, z + w).length === 0;
 function rayBox(o, d, b0, b1, b2, b3, b4, b5) { let t0 = 0, t1 = 1e9, ax = -1, sg = 0; const lo = [b0, b1, b2], hi = [b3, b4, b5]; for (let i = 0; i < 3; i++) { if (Math.abs(d[i]) < 1e-9) { if (o[i] < lo[i] || o[i] > hi[i]) return null; continue; } let a = (lo[i] - o[i]) / d[i], b = (hi[i] - o[i]) / d[i], s = -1; if (a > b) { const t = a; a = b; b = t; s = 1; } if (a > t0) { t0 = a; ax = i; sg = s; } if (b < t1) t1 = b; if (t0 > t1) return null; } return { t: t0, ax, sg }; }
+function rayStair(o, d, id, x, y, z) {                                       // points at the steps themselves, not at the block around them
+  let r = null; const parts = cboxes(id, x, y, z); for (const b of parts) { const h = rayBox(o, d, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]); if (h && (!r || h.t < r.t)) r = h; } if (!r) return null;
+  let full = 0; for (const b of parts) for (let i = 0; i < 8; i++) { const a = (i & 1) / 2, c = (i >> 1 & 1) / 2, e = (i >> 2) / 2; if (a >= b[0] && a < b[3] && c >= b[1] && c < b[4] && e >= b[2] && e < b[5]) full |= 1 << i; }
+  const n = [0, 0, 0]; if (r.ax >= 0) n[r.ax] = r.sg; else n[1] = 1; return { x, y, z, id, t: r.t, n, box: [0, 0, 0, 1, 1, 1], parts, full, p: o.map((v, k) => v + d[k] * r.t) };
+}
 function raycast(o, d, max, fluid = false) {
   let x = Math.floor(o[0]), y = Math.floor(o[1]), z = Math.floor(o[2]); const sx = Math.sign(d[0]), sy = Math.sign(d[1]), sz = Math.sign(d[2]), nx = v => v || 1e-12; let tx = ((sx > 0 ? x + 1 : x) - o[0]) / nx(d[0]), ty = ((sy > 0 ? y + 1 : y) - o[1]) / nx(d[1]), tz = ((sz > 0 ? z + 1 : z) - o[2]) / nx(d[2]); if (!sx) tx = 1e9; if (!sy) ty = 1e9; if (!sz) tz = 1e9; const dx = Math.abs(1 / nx(d[0])), dy = Math.abs(1 / nx(d[1])), dz = Math.abs(1 / nx(d[2])); let t = 0;
-  for (let i = 0; i < 200 && t <= max; i++) { const id = getB(x, y, z); if (id) { if (fluid && FLUID[id] === 8) return { x, y, z, id, t, n: [0, 1, 0], box: [0, 0, 0, 1, .875, 1], p: o.map((v, k) => v + d[k] * t) }; const b = sbox(id, x, y, z); if (b) { const h = rayBox(o, d, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]); if (h && h.t <= max) { const n = [0, 0, 0]; if (h.ax >= 0) n[h.ax] = h.sg; else n[1] = 1; return { x, y, z, id, t: h.t, n, box: b, p: o.map((v, k) => v + d[k] * h.t) }; } } } if (tx < ty && tx < tz) { t = tx; tx += dx; x += sx; } else if (ty < tz) { t = ty; ty += dy; y += sy; } else { t = tz; tz += dz; z += sz; } } return null;
+  for (let i = 0; i < 200 && t <= max; i++) { const id = getB(x, y, z); if (id) { if (fluid && FLUID[id] === 8) return { x, y, z, id, t, n: [0, 1, 0], box: [0, 0, 0, 1, .875, 1], p: o.map((v, k) => v + d[k] * t) }; if (SHAPE[id] === SH.STAIR) { const h = rayStair(o, d, id, x, y, z); if (h && h.t <= max) return h; } else { const b = sbox(id, x, y, z); if (b) { const h = rayBox(o, d, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]); if (h && h.t <= max) { const n = [0, 0, 0]; if (h.ax >= 0) n[h.ax] = h.sg; else n[1] = 1; return { x, y, z, id, t: h.t, n, box: b, p: o.map((v, k) => v + d[k] * h.t) }; } } } } if (tx < ty && tx < tz) { t = tx; tx += dx; x += sx; } else if (ty < tz) { t = ty; ty += dy; y += sy; } else { t = tz; tz += dz; z += sz; } } return null;
 }
 
 // ---------------------------------------------------------------- saves live in this browser (IndexedDB), with a memory fallback
@@ -2115,7 +2140,7 @@ function placeBlock() {
   const h = G.hit, s = heldSlot(); if (!h || !s) return false; const it = ITEMS[s.k]; let id = it.block; if (it.plant) id = B[it.plant]; if (id === undefined) return false; const d = BL[id]; let x = h.x, y = h.y, z = h.z; const rep = BL[h.id].replace || SHAPE[h.id] === SH.LAYER; if (!rep) { x += h.n[0]; y += h.n[1]; z += h.n[2]; } const cur = getB(x, y, z); if (cur && !BL[cur].replace && !FLUID[cur] && SHAPE[cur] !== SH.LAYER) return false; if (y < 1 || y > CH - 3) { toast('That is as high as you can build'); return false; }
   const f = facing(), below = getB(x, y - 1, z), solidB = SOLID[below];
   if (d.shape === SH.TORCH || d.shape === SH.LADDER) { let k = -1; if (!rep && h.n[1] === 0) for (let i = 0; i < 4; i++) if (DX[i] === -h.n[0] && DZ[i] === -h.n[2]) k = i; if (d.shape === SH.TORCH) { if (k >= 0 && SOLID[h.id]) id = B.TORCHW1 + k; else if (!solidB) return false; } else { if (k < 0) { k = [0, 1, 2, 3].find(i => OPAQUE[getB(x + DX[i], y, z + DZ[i])]); if (k === undefined) return false; } id = k ? B.LADDER1 + k - 1 : B.LADDER; } }
-  else if (d.shape === SH.STAIR) id = id + f; else if (d.shape === SH.DOOR) { if (!solidB || getB(x, y + 1, z) && !BL[getB(x, y + 1, z)].replace) return false; const dd = f & 1 ? 1 : 0; setB(x, y + 1, z, B.DOOR + 8 + dd); id = B.DOOR + dd; } else if (d.shape === SH.BED) { const a = x + DX[f], b = z + DZ[f], q = getB(a, y, b); if (!solidB || !SOLID[getB(a, y - 1, b)] || (q && !BL[q].replace)) return false; setB(a, y, b, f + 4 ? B['BED' + (f + 4)] : 0); id = f ? B['BED' + f] : B.BED; }
+  else if (d.shape === SH.STAIR) id = (!rep && (h.n[1] < 0 || (!h.n[1] && h.p[1] - h.y > .5)) ? d.flip : id) + f;   /* under a block, or on the upper half of a side: upside down */ else if (d.shape === SH.DOOR) { if (!solidB || getB(x, y + 1, z) && !BL[getB(x, y + 1, z)].replace) return false; const dd = f & 1 ? 1 : 0; setB(x, y + 1, z, B.DOOR + 8 + dd); id = B.DOOR + dd; } else if (d.shape === SH.BED) { const a = x + DX[f], b = z + DZ[f], q = getB(a, y, b); if (!solidB || !SOLID[getB(a, y - 1, b)] || (q && !BL[q].replace)) return false; setB(a, y, b, f + 4 ? B['BED' + (f + 4)] : 0); id = f ? B['BED' + f] : B.BED; }
   else if (d.shape === SH.CROSS || d.shape === SH.CROP || d.shape === SH.FIRE || d.shape === SH.LAYER) { if (d.shape === SH.CROP) { if (below !== B.FARMLAND) { toast('Seeds need tilled loam. Use a hoe on grass.'); return false; } G.w.crops[pkey(x, y, z)] = G.w.day * 1200 + G.w.time * 1200; } else if (!solidB && below !== id) return false; if (id === B.SAPLING) { if (![B.GRASS, B.DIRT, B.FOREST, B.MOSS, B.SNOWGRASS].includes(below)) return false; G.w.grow.push([x, y, z, clock() + 60 + Math.random() * 60]); } } else if (d.shape === SH.PAD && !FLUID[below]) return false;
   if (d.water && !WATERQ[cur]) id = B.DEADBUSH; if (SOLID[id]) { const bx = cboxes(id, x, y, z) || []; const hit = (e, w, hh) => bx.some(b => e.x + w > x + b[0] && e.x - w < x + b[3] && e.y + hh > y + b[1] + .02 && e.y < y + b[4] - .02 && e.z + w > z + b[2] && e.z - w < z + b[5]); if (hit(G.p, G.p.w, G.p.h) || G.mobs.some(m => !m.dead && hit(m, m.w, m.h))) return false; }
   setB(x, y, z, id); Snd.mat(BL[id].snd, 'place', x, z); eatOne(); if (id === B.WAYSTONE) wakeWay(x, y, z); if (SHAPE[id] === SH.TORCH) goal('torch'); checkFall(x, y, z); if (OPAQUE[id] && below === B.GRASS) setB(x, y - 1, z, B.DIRT); G.w.stats.placed = (G.w.stats.placed || 0) + 1; return true;
@@ -2496,7 +2521,7 @@ function draw(dt) {
   if (G.state === 'title') { const t = (G.tt = (G.tt || 0) + dt) * .045, c = R.cam, tall = clamp(1.35 - R.W / R.H, 0, .6); c.x = SHOW.x + Math.sin(t) * 9; c.z = SHOW.z + Math.sin(t) * 5; c.y = SHOW.y + Math.sin(t * 1.4) * 2; c.yaw = .44 + tall * .4 + Math.sin(t * .8) * .16; c.pitch = -.13; c.roll = 0; c.fov = 62; R.env.time = SHOW.time + 0; sendPos(); if (R.maskData.some(v => v) && R.sections.size > (R.P.basic ? 25 : 60)) { $('#poster').classList.add('off'); } if (R.sections.size) R.render(dt, {}); return; }
   if (G.state !== 'play') return; if (G.hold) { holdTick(); if (G.hold) { if (G.w.pos || !G.needY) { G.lightHere = 1; updateCam(dt); R.render(dt, {}); } return; } }
   Perf.time('game rules', () => step(dt)); if (!G.p || G.state !== 'play') return; updateCam(dt); updateParts(dt); const h = G.hit, showSel = h && playing() && $('#hud').hidden === false && !(IN.touch && !IN.ray && !T.mine); const p = G.p; Snd.tick(dt, { open: R.env.sky, wind: R.env.wind, high: smooth(95, 150, p.y), under: p.under, sea: G.near.length && G.biome <= 1 ? 1 : G.biome === 0 ? 1 : .12, rain: R.env.rain, cave: 1 - R.env.sky, night: G.night, life: ![5, 6, 7, 13].includes(G.biome), boss: G.boss ? 1 : 0 });
-  Perf.time('drawing', () => R.render(dt, { ents: drawEnts, hand: drawHand, particles: { n: G.pn, data: PD }, sel: showSel ? { a: [h.x + h.box[0] - .003, h.y + h.box[1] - .003, h.z + h.box[2] - .003], b: [h.x + h.box[3] + .003, h.y + h.box[4] + .003, h.z + h.box[5] + .003], crack: p.mine || 0 } : null }));
+  Perf.time('drawing', () => R.render(dt, { ents: drawEnts, hand: drawHand, particles: { n: G.pn, data: PD }, sel: showSel ? { parts: h.parts, full: h.full, at: [h.x, h.y, h.z], a: [h.x + h.box[0] - .003, h.y + h.box[1] - .003, h.z + h.box[2] - .003], b: [h.x + h.box[3] + .003, h.y + h.box[4] + .003, h.z + h.box[5] + .003], crack: p.mine || 0 } : null }));
 }
 function loadTex(bad) {                                                     // paints the block textures for the current graphics level
   return new Promise(res => { const tw = mkWorker(), P = R.P; tw.onerror = bad || (() => { tw.terminate(); res(); }); tw.onmessage = e => { const m = e.data; if (m.t === 'tex') { R.setTextures(m); R.tile = m.S; if (!R.ready) UI.loading('Gathering clouds', .6); } else { R.setNoise(m.N, m.v); R.nz = m.N; tw.terminate(); res(); } }; tw.postMessage({ role: 'tex', size: P.tile, noise: P.noise }); });
@@ -2512,7 +2537,7 @@ try { const h = window.claude && window.claude.hot; if (h && h.snapshot) h.snaps
 main();
 
 // ---------------------------------------------------------------- only on the website: hub link, offline copy, lasting saves
-const HUB = 'https://jmitchell238.github.io/arcade-hub/', SITE_VERSION = '0.1.006';
+const HUB = 'https://jmitchell238.github.io/arcade-hub/', SITE_VERSION = '0.1.007';
 function cameFromHub(ref, search, stored) { return stored === '1' || new URLSearchParams(search).get('from') === 'hub' || /^https:\/\/jmitchell238\.github\.io\/arcade-hub\//.test(ref); }
 const FROM_HUB = (() => { const K = 'skyloam:from-hub'; let s = null; try { s = sessionStorage.getItem(K); } catch (e) { } const y = cameFromHub(document.referrer, location.search, s); try { if (y) sessionStorage.setItem(K, '1'); } catch (e) { } return y; })();
 {

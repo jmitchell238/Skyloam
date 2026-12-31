@@ -12,7 +12,7 @@ const FULL = [[0, 0, 0, 1, 1, 1]];
 function cboxes(id, x, y, z) {
   const d = BL[id]; if (!d.solid) return null; switch (d.shape) {
     case SH.CUBE: return FULL; case SH.SLAB: return [[0, 0, 0, 1, .5, 1]]; case SH.LOW: return [[0, 0, 0, 1, .9375, 1]]; case SH.BED: return [[0, 0, 0, 1, .56, 1]]; case SH.CHEST: return [[.06, 0, .06, .94, .88, .94]]; case SH.CACTUS: return [[.06, 0, .06, .94, 1, .94]]; case SH.LANTERN: return [[.3, 0, .3, .7, .6, .7]]; case SH.WAY: return [[.06, 0, .06, .94, 1, .94]];
-    case SH.STAIR: { const q = d.dir; return [[0, 0, 0, 1, .5, 1], [q === 0 ? .5 : 0, .5, q === 1 ? .5 : 0, q === 2 ? .5 : 1, 1, q === 3 ? .5 : 1]]; }
+    case SH.STAIR: return stairBoxes(id, k => getB(x + DX[k], y, z + DZ[k])).map(b => b.map(v => v / 2));
     case SH.FENCE: { const c = (a, b) => { const i = getB(x + a, y, z + b); return SHAPE[i] === SH.FENCE || (SOLID[i] && SHAPE[i] === 1); }, r = [[.36, 0, .36, .64, 1.5, .64]]; if (c(1, 0)) r.push([.5, 0, .4, 1, 1.5, .6]); if (c(-1, 0)) r.push([0, 0, .4, .5, 1.5, .6]); if (c(0, 1)) r.push([.4, 0, .5, .6, 1.5, 1]); if (c(0, -1)) r.push([.4, 0, 0, .6, 1.5, .5]); return r; }
     case SH.DOOR: { const ax = d.dir & 1; return ax ? [[0, 0, .37, 1, 1, .57]] : [[.37, 0, 0, .57, 1, 1]]; }
   } return FULL;
@@ -39,9 +39,14 @@ function sweep(e, dx, dy, dz, step = 0) {
 }
 const free = (x, y, z, w, h) => gather(x - w, y, z - w, x + w, y + h, z + w).length === 0;
 function rayBox(o, d, b0, b1, b2, b3, b4, b5) { let t0 = 0, t1 = 1e9, ax = -1, sg = 0; const lo = [b0, b1, b2], hi = [b3, b4, b5]; for (let i = 0; i < 3; i++) { if (Math.abs(d[i]) < 1e-9) { if (o[i] < lo[i] || o[i] > hi[i]) return null; continue; } let a = (lo[i] - o[i]) / d[i], b = (hi[i] - o[i]) / d[i], s = -1; if (a > b) { const t = a; a = b; b = t; s = 1; } if (a > t0) { t0 = a; ax = i; sg = s; } if (b < t1) t1 = b; if (t0 > t1) return null; } return { t: t0, ax, sg }; }
+function rayStair(o, d, id, x, y, z) {                                       // points at the steps themselves, not at the block around them
+  let r = null; const parts = cboxes(id, x, y, z); for (const b of parts) { const h = rayBox(o, d, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]); if (h && (!r || h.t < r.t)) r = h; } if (!r) return null;
+  let full = 0; for (const b of parts) for (let i = 0; i < 8; i++) { const a = (i & 1) / 2, c = (i >> 1 & 1) / 2, e = (i >> 2) / 2; if (a >= b[0] && a < b[3] && c >= b[1] && c < b[4] && e >= b[2] && e < b[5]) full |= 1 << i; }
+  const n = [0, 0, 0]; if (r.ax >= 0) n[r.ax] = r.sg; else n[1] = 1; return { x, y, z, id, t: r.t, n, box: [0, 0, 0, 1, 1, 1], parts, full, p: o.map((v, k) => v + d[k] * r.t) };
+}
 function raycast(o, d, max, fluid = false) {
   let x = Math.floor(o[0]), y = Math.floor(o[1]), z = Math.floor(o[2]); const sx = Math.sign(d[0]), sy = Math.sign(d[1]), sz = Math.sign(d[2]), nx = v => v || 1e-12; let tx = ((sx > 0 ? x + 1 : x) - o[0]) / nx(d[0]), ty = ((sy > 0 ? y + 1 : y) - o[1]) / nx(d[1]), tz = ((sz > 0 ? z + 1 : z) - o[2]) / nx(d[2]); if (!sx) tx = 1e9; if (!sy) ty = 1e9; if (!sz) tz = 1e9; const dx = Math.abs(1 / nx(d[0])), dy = Math.abs(1 / nx(d[1])), dz = Math.abs(1 / nx(d[2])); let t = 0;
-  for (let i = 0; i < 200 && t <= max; i++) { const id = getB(x, y, z); if (id) { if (fluid && FLUID[id] === 8) return { x, y, z, id, t, n: [0, 1, 0], box: [0, 0, 0, 1, .875, 1], p: o.map((v, k) => v + d[k] * t) }; const b = sbox(id, x, y, z); if (b) { const h = rayBox(o, d, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]); if (h && h.t <= max) { const n = [0, 0, 0]; if (h.ax >= 0) n[h.ax] = h.sg; else n[1] = 1; return { x, y, z, id, t: h.t, n, box: b, p: o.map((v, k) => v + d[k] * h.t) }; } } } if (tx < ty && tx < tz) { t = tx; tx += dx; x += sx; } else if (ty < tz) { t = ty; ty += dy; y += sy; } else { t = tz; tz += dz; z += sz; } } return null;
+  for (let i = 0; i < 200 && t <= max; i++) { const id = getB(x, y, z); if (id) { if (fluid && FLUID[id] === 8) return { x, y, z, id, t, n: [0, 1, 0], box: [0, 0, 0, 1, .875, 1], p: o.map((v, k) => v + d[k] * t) }; if (SHAPE[id] === SH.STAIR) { const h = rayStair(o, d, id, x, y, z); if (h && h.t <= max) return h; } else { const b = sbox(id, x, y, z); if (b) { const h = rayBox(o, d, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]); if (h && h.t <= max) { const n = [0, 0, 0]; if (h.ax >= 0) n[h.ax] = h.sg; else n[1] = 1; return { x, y, z, id, t: h.t, n, box: b, p: o.map((v, k) => v + d[k] * h.t) }; } } } } if (tx < ty && tx < tz) { t = tx; tx += dx; x += sx; } else if (ty < tz) { t = ty; ty += dy; y += sy; } else { t = tz; tz += dz; z += sz; } } return null;
 }
 
 // ---------------------------------------------------------------- saves live in this browser (IndexedDB), with a memory fallback
