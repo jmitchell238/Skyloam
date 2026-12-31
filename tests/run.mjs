@@ -167,6 +167,13 @@ t('hub: from address', cameFromHub('', '?from=hub', null)); t('hub: from the hub
   const old = make(new Map([['worldsw9', { id: 'w9', name: 'Old', last: 5, edits: [['0,0', new Int32Array([7, 3])]], v: 1 }]]), { mode: '' }), w9 = old.unpackWorld(await old.Store.take({ id: 'w9' })); t('saves: a world from an earlier version opens whole and saves', w9.edits.get('0,0').get(7) === 3 && await old.Store.put({ ...old.packWorld(w9), last: Date.now() + 5 }) === true);
 }
 
+// ---- Shift crouches
+{
+  const ip = rd('src/88-input.js'), up = ip.match(/const shiftUp = [^\n]*/)[0], poll = ip.match(/IN\.crouch = [^;]*; IN\.sprint = [^;]*;/)[0], run = (KEY, e) => { const IN = {}; new Function('KEY', 'k', 'IN', 'e', up + ' if (e) shiftUp(e); ' + poll)(KEY, KEY, IN, e); return IN; };
+  t('keys: either Shift or C crouches, R sprints, Ctrl does neither', ['ShiftLeft', 'ShiftRight', 'KeyC'].every(c => run({ [c]: 1 }).crouch) && run({ KeyR: 1 }).sprint && !run({ ShiftLeft: 1 }).sprint && !run({ ControlLeft: 1 }).crouch);
+  t('keys: a Shift whose release got lost does not stick', !run({ ShiftLeft: 1, ShiftRight: 1 }, { shiftKey: false }).crouch && !!run({ ShiftLeft: 1 }, { shiftKey: true }).crouch);
+}
+
 // ---- Tab and the map
 {
   const ip = rd('src/88-input.js'), a = ip.indexOf('const ARROW ='), src = ip.slice(a, ip.indexOf("addEventListener('keyup'"));

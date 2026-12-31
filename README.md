@@ -18,7 +18,7 @@ No ads, no purchases, no accounts, no tracking. Worlds are saved in the browser,
 | Place, use | Right button | Tap |
 | Eat | Hold the right button | Hold the cube button |
 | Jump | Space | Jump button |
-| Sprint, sneak | Shift, C | Push the stick further, down button |
+| Sprint, crouch | W twice or hold R, hold Shift or C | Push the stick further, down button |
 | Fly (Creative) | Space twice | Jump twice |
 | Bag and crafting | E | Bag button |
 | Map, goals | M, J | Map button, goal card |
