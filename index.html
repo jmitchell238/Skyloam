@@ -2362,18 +2362,21 @@ const cv = $('#c'), KEY = {}; let locked = false, freeLook = false;   // freeLoo
 const Pad = { on: false, prev: [] };
 // Taking hold of the mouse. A browser says no for about a second after Esc has let the mouse go, and says no without a recent key press or click. So a no is never
 // final: a timer asks twice more, and every click and key press in play asks again until the mouse is held.
-const Hold = { asking: 0, letGo: 0, lost: -1e9, tries: 0, no: 0, timer: 0, tell: 0, x: 0, y: 0, last: 0 };   // no: refusals in a row that nothing explains. x, y: turning on after a push against the side
+const Hold = { asking: 0, letGo: 0, lost: -1e9, tries: 0, no: 0, timer: 0, tell: 0, x: 0, y: 0, last: 0, esc: 0, up: -1e9, got: -1e9 };   // no: refusals in a row that nothing explains. x, y: turning on after a push against the side
+// The Esc press that closes a menu can still make the browser let go of the mouse, which looks just like asking for a pause. So nothing is asked until that Esc is up again.
+const escDown = () => Hold.esc && performance.now() - Hold.esc < 1500;         // a held key repeats, so a missed release wears off by itself
+function escUp() { if (!Hold.esc) return; Hold.esc = 0; Hold.up = Hold.since = performance.now(); setTimeout(() => { if (!locked && !Pad.on) lockMouse(); }, 30); }
 function lockMouse(act) {
-  if (IN.touch || !playing() || (locked && !Hold.letGo)) return; const now = performance.now(); if (act) Hold.tries = 0; if (Hold.asking && now - Hold.asking < 400) return; Hold.asking = now;
+  if (IN.touch || !playing() || (locked && !Hold.letGo)) return; const now = performance.now(); if (escDown()) { freeLook = true; Hold.since = now; return; } if (act) Hold.tries = 0; if (Hold.asking && now - Hold.asking < 400) return; Hold.asking = now;
   const no = () => { if (Hold.asking !== now) return; Hold.asking = 0; loose(act && now - Hold.lost > 1500); }; try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(no); else Hold.act = act; } catch (e) { no(); }
 }
 function loose(odd) { if (!freeLook) Hold.since = performance.now(); freeLook = true; if (odd && ++Hold.no === 3) Hold.tell = performance.now() + 7000; clearTimeout(Hold.timer); if (Hold.tries < 2) { Hold.tries++; Hold.timer = setTimeout(lockMouse, 1300); } }
 function freeMouse() { if (document.pointerLockElement) { Hold.letGo = 1; document.exitPointerLock(); } }
 document.addEventListener('pointerlockchange', () => {
   const l = document.pointerLockElement === cv, was = locked, mine = Hold.letGo; locked = l; Hold.asking = 0;
-  if (l) { freeLook = false; Hold.tries = Hold.no = Hold.x = Hold.y = 0; clearTimeout(Hold.timer); if (UI.scr || G.state !== 'play') freeMouse(); return; }   // it can arrive after a menu has opened
+  if (l) { Hold.got = performance.now(); freeLook = false; Hold.tries = Hold.no = Hold.x = Hold.y = 0; clearTimeout(Hold.timer); if (UI.scr || G.state !== 'play') freeMouse(); return; }   // it can arrive after a menu has opened
   Hold.letGo = 0; if (mine) { if (!Pad.on) lockMouse(); return; }                                                                                              // the menu was closed again before the mouse was free
-  Hold.lost = performance.now(); if (was && !IN.touch && playing() && G.p && G.p.hp > 0) UI.open('pause');
+  Hold.lost = performance.now(); if (was && Hold.lost - Hold.up < 160 && playing()) { Hold.tries = 0; loose(); return; } if (was && !IN.touch && playing() && G.p && G.p.hp > 0) UI.open('pause');
 });
 document.addEventListener('pointerlockerror', () => { if (Hold.asking && Hold.act !== undefined) { const a = Hold.act; Hold.act = undefined; Hold.asking = 0; loose(a && performance.now() - Hold.lost > 1500); } });
 function look(dx, dy, k = 1) { const p = G.p; if (!p || UI.scr || G.hold) return; const s = .0023 * Cfg.sens * k * (R.cam.fov / 75); p.yaw += dx * s; p.pitch = clamp(p.pitch - dy * s * (Cfg.inv ? -1 : 1), -1.55, 1.55); }
@@ -2393,12 +2396,13 @@ function pickBlock() { const h = G.hit; if (!h) return; let k = BL[h.id].name; i
 function dropHeld() { const s = heldSlot(), p = G.p, d = dirVec(); if (!s) return; dropItem(s.k, 1, p.x + d[0] * .4, p.y + 1.4, p.z + d[2] * .4, { dur: s.dur, wait: 1.5, vx: d[0] * 6, vy: 2 + d[1] * 5, vz: d[2] * 6 }); s.n--; if (!s.n) G.w.inv[G.w.sel] = null; UI.dirty = 1; }
 const ARROW = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 addEventListener('keydown', e => {
+  if (e.code === 'Escape') Hold.esc = performance.now();
   if (e.target.tagName === 'INPUT' && e.target.type === 'text') { if (e.key === 'Enter' && UI.scr === 'new') UI.act('create'); if (e.key === 'Escape') e.target.blur(); return; } const c = e.code; if (e.repeat) { if (['Space', 'Tab'].includes(c)) e.preventDefault(); return; } KEY[c] = 1; Pad.on = false; if (G.state !== 'play') { if (c === 'Escape' && UI.scr && UI.scr !== 'title') UI.act('title'); return; } if (['Space', 'Tab', 'F2', 'F3', 'Slash', 'Quote', 'ArrowUp', 'ArrowDown'].includes(c) && !UI.scr) e.preventDefault(); if (e.ctrlKey || e.metaKey || (c === 'Tab' && e.altKey)) return; if (G.hold) return;
   if (UI.scr) { if (UI.scr === 'death') return; if (c === 'Escape' || (c === 'KeyE' && ['inv', 'chest', 'furnace', 'trade'].includes(UI.scr)) || ((c === 'KeyM' || c === 'Tab') && UI.scr === 'map') || (c === 'KeyJ' && UI.scr === 'journal')) { e.preventDefault(); UI.back(); } else if (UI.scr === 'map' && ARROW[c]) { e.preventDefault(); padNav(ARROW[c]); } return; }   // Tab closes the map, so the arrow keys reach its buttons
   setTouch(false); switch (c) { case 'Space': IN.jumpP = 1; break; case 'KeyE': UI.open('inv'); break; case 'KeyM': case 'Tab': UI.open('map'); break; case 'KeyJ': UI.open('journal'); break; case 'Escape': case 'KeyP': UI.open('pause'); break; case 'KeyQ': dropHeld(); break; case 'KeyW': { const t = performance.now(); if (t - (G.wt || 0) < 280) G.p.autoSprint = true; G.wt = t; break; } case 'F2': $('#hud').hidden = !$('#hud').hidden; G.hideHand = $('#hud').hidden; break; case 'F3': Cfg.fps = !Cfg.fps; saveCfg(); break; default: if (/^Digit[1-9]$/.test(c)) selHot(+c[5] - 1); }
   if (!locked && Hold.no < 3) lockMouse(true);
 });
-addEventListener('keyup', e => { KEY[e.code] = 0; }); addEventListener('blur', () => { for (const k in KEY) KEY[k] = 0; IN.atk = IN.use = 0; });
+addEventListener('keyup', e => { KEY[e.code] = 0; if (e.code === 'Escape') escUp(); }); addEventListener('blur', () => { Hold.esc = 0; for (const k in KEY) KEY[k] = 0; IN.atk = IN.use = 0; });
 
 // touch
 function setTouch(on) { if (!!IN.touch === on) return; IN.touch = on ? 1 : null; document.body.classList.toggle('t', on); $('#touch').hidden = !on || !!UI.scr || G.state !== 'play'; }
@@ -2417,7 +2421,7 @@ function btnUp(t) { if (t === 'jump') T.jump = 0; else if (t === 'down') T.down 
 $('#hot').addEventListener('pointerdown', e => { const b = e.target.closest('[data-hot]'); if (b && G.w) { if (IN.touch && G.w.sel === +b.dataset.hot && performance.now() - (T.ht || 0) < 350) UI.open('inv'); T.ht = performance.now(); selHot(+b.dataset.hot); e.preventDefault(); } }); $('#goal').addEventListener('click', () => UI.open('journal'));
 for (const n of ['touchstart', 'touchmove', 'gesturestart', 'dblclick']) document.addEventListener(n, e => { if (!e.target.closest || !e.target.closest('#screen')) e.preventDefault(); }, { passive: false });
 
-function grabHint() { const now = performance.now(), n = freeLook && !locked && !IN.touch && !Pad.on && playing() ? Hold.no >= 3 ? (now < Hold.tell ? 2 : 0) : now - Hold.since > 700 ? 1 : 0 : 0; if (n === Hold.hint) return; Hold.hint = n; const e = $('#grab'); e.hidden = !n; if (n) e.textContent = n === 1 ? 'Click to look around freely' : 'Push the mouse against the side to keep turning'; }
+function grabHint() { const now = performance.now(), n = freeLook && !locked && !IN.touch && !Pad.on && playing() && !escDown() ? Hold.no >= 3 ? (now < Hold.tell ? 2 : 0) : now - Hold.since > 700 ? 1 : 0 : 0; if (n === Hold.hint) return; Hold.hint = n; const e = $('#grab'); e.hidden = !n; if (n) e.textContent = n === 1 ? 'Click to look around freely' : 'Push the mouse against the side to keep turning'; }
 function pollInput(dt) {
   const k = KEY, t = IN.touch; IN.mx = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0); IN.mz = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0); IN.jump = k.Space; IN.crouch = k.KeyC || k.ControlLeft; IN.sprint = k.ShiftLeft || k.ShiftRight;
   if (t) { IN.mx += T.x || 0; IN.mz += T.y || 0; IN.jump = T.jump; IN.crouch = T.down || (T.sneak && !G.p.fly); IN.sprint = T.sprint; $('[data-t=down]').classList.toggle('on', !!(T.sneak && !G.p.fly) || !!T.down); const l = T.lk; if (l && l.mode === 0 && performance.now() - l.t > 230) { l.mode = 2; IN.ray = rayFrom(l.x, l.y); IN.atk = 1; IN.atkp = 1; } else if (l && l.mode === 2) IN.ray = rayFrom(l.x, l.y); if (T.tap) { IN.ray = T.tap.ray; aim(); const m = G.hitMob; if (m && !m.d.npc) IN.atkp = 1; else IN.usep = 1; T.tap = null; T.clear = 1; } }
@@ -2537,7 +2541,7 @@ try { const h = window.claude && window.claude.hot; if (h && h.snapshot) h.snaps
 main();
 
 // ---------------------------------------------------------------- only on the website: hub link, offline copy, lasting saves
-const HUB = 'https://jmitchell238.github.io/arcade-hub/', SITE_VERSION = '0.1.007';
+const HUB = 'https://jmitchell238.github.io/arcade-hub/', SITE_VERSION = '0.1.008';
 function cameFromHub(ref, search, stored) { return stored === '1' || new URLSearchParams(search).get('from') === 'hub' || /^https:\/\/jmitchell238\.github\.io\/arcade-hub\//.test(ref); }
 const FROM_HUB = (() => { const K = 'skyloam:from-hub'; let s = null; try { s = sessionStorage.getItem(K); } catch (e) { } const y = cameFromHub(document.referrer, location.search, s); try { if (y) sessionStorage.setItem(K, '1'); } catch (e) { } return y; })();
 {
