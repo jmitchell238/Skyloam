@@ -2046,14 +2046,19 @@ function ambientParts(dt) {
 }
 
 // ---------------------------------------------------------------- drawing
+// Matching drops join into one pile. A pile shows the true number up to five, and up to eight for the largest, as [right, up, forward, turn] in sizes of one item.
+const PILE = [[0, 0, 0, 0], [1.16, 0, .15, .3], [.4, 0, 1.2, -.2], [.5, 1, .45, .5], [1.6, 0, 1.4, .15], [-.8, 0, 1, .4], [-.35, 1, .95, -.3], [-1.15, 0, -.25, .2]];
+const pileSize = n => n <= 5 ? n : n < 16 ? 6 : n < 40 ? 7 : 8;
+const inPile = (e, i) => { const n = pileSize(e.n), q = PILE[i], k = n > 1 ? PILE.slice(0, n).reduce((a, v) => [a[0] + v[0] / n, a[1] + v[2] / n], [0, 0]) : [0, 0]; return M4.mul(M4.tr(q[0] - k[0], q[1], q[2] - k[1]), M4.ry(q[3])); };   // set around its own middle, so it turns in place
+const pileSeen = (e, c) => { const n = pileSize(e.n), d = (e.x - c.x) ** 2 + (e.y - c.y) ** 2 + (e.z - c.z) ** 2, m = (R.P.ents || 95) / 4; return d < m * m ? n : Math.min(n, 2); };                                 // far away two are enough to say more than one
 function drawEnts(name, lp) {
   const gl = R.gl, c = R.cam, main = name === 'ent'; let u = R.use(name); if (lp) gl.uniformMatrix4fv(u.uLP, false, lp); else { gl.uniform1f(u.uHand, 0); } const bones = new Float32Array(16 * 20);
   const put = (mod, ms, lv, fl) => { for (let i = 0; i < ms.length; i++) bones.set(ms[i], i * 16); gl.uniformMatrix4fv(u.uBone, false, bones.subarray(0, ms.length * 16)); if (main) { gl.uniform4f(u.uEL, ...lv); gl.uniform4f(u.uFlash, 1, .12, .08, fl || 0); } gl.bindVertexArray(mod.vao); gl.drawElements(gl.TRIANGLES, mod.n, gl.UNSIGNED_SHORT, 0); };
   for (const m of G.mobs) { const dx = m.x - c.x, dy = m.y - c.y, dz = m.z - c.z; if (dx * dx + dz * dz > (lp ? 1600 : (R.P.ents || 95) ** 2)) continue; const s = m.d.scale; let base = M4.chain(M4.tr(dx, dy, dz), M4.ry(-m.yaw)); if (s !== 1) base = M4.mul(base, M4.sc(s)); if (m.dead) base = M4.chain(base, M4.rz(Math.min(1, m.dead * 3) * 1.5), M4.sc(1 - m.dead * .5)); const b = mobBones(m.d, m.t, m.walk, m.look, m.act, m).map(q => M4.mul(base, q)); put(mobModel(m.k, m.d.npc || m.d.swim ? m.v : 0), b, m.lv, m.flash * .6); }
   for (const s of G.shots) { const d = s.stuck ? s.dir : [s.vx, s.vy, s.vz], l = Math.hypot(...d), yaw = Math.atan2(d[0], -d[2]), pt = Math.asin(d[1] / l); put(itemModel(s.k), [M4.chain(M4.tr(s.x - c.x, s.y - c.y, s.z - c.z), M4.ry(-yaw), M4.rx(pt), s.k === 'arrowfly' ? M4.id() : M4.rz(s.t * 5))], [1, .3, .3, .3]); }
   if (G.bob) put(itemModel('bobber'), [M4.tr(G.bob.x - c.x, G.bob.y - c.y + Math.sin(G.time * 3) * .04 - (G.bob.bite ? .18 : 0), G.bob.z - c.z)], [1, 0, 0, 0]);
-  for (const e of G.drops) if (ITEMS[e.k].block === undefined) { const a = M4.chain(M4.tr(e.x - c.x, e.y - c.y + .12 + Math.sin(e.t * 2.4) * .06, e.z - c.z), M4.ry(e.t * 1.6), M4.sc(.42), M4.tr(-.5, -.1, -.5)); put(itemModel(e.k), [a], e.lv); }
-  if (main) { for (const e of G.drops) { const id = ITEMS[e.k].block; if (id === undefined) continue; drawBlock(id, M4.chain(M4.tr(e.x - c.x, e.y - c.y + .16 + Math.sin(e.t * 2.4) * .06, e.z - c.z), M4.ry(e.t * 1.6), M4.sc(SHAPE[id] === 1 ? .27 : .36)), e.lv, 0); } for (const f of G.falls) drawBlock(f.id, M4.tr(f.x - c.x, f.y + .5 - c.y, f.z - c.z), [G.lightHere, 0, 0, 0], 0); }
+  for (const e of G.drops) if (ITEMS[e.k].block === undefined) { const a = M4.chain(M4.tr(e.x - c.x, e.y - c.y + .12 + Math.sin(e.t * 2.4) * .06, e.z - c.z), M4.ry(e.t * 1.6), M4.sc(.42)); for (let i = pileSeen(e, c) - 1; i >= 0; i--) { const q = PILE[i]; put(itemModel(e.k), [M4.chain(a, M4.tr(q[0] * .7, q[1] * .4, q[2] * .7), M4.ry(q[3]), M4.tr(-.5, -.1, -.5))], e.lv); } }
+  if (main) { for (const e of G.drops) { const id = ITEMS[e.k].block; if (id === undefined) continue; const a = M4.chain(M4.tr(e.x - c.x, e.y - c.y + .16 + Math.sin(e.t * 2.4) * .06, e.z - c.z), M4.ry(e.t * 1.6), M4.sc(SHAPE[id] === 1 ? (e.n > 1 ? .24 : .27) : .36)); for (let i = pileSeen(e, c) - 1; i >= 0; i--) drawBlock(id, M4.mul(a, inPile(e, i)), e.lv, 0); } for (const f of G.falls) drawBlock(f.id, M4.tr(f.x - c.x, f.y + .5 - c.y, f.z - c.z), [G.lightHere, 0, 0, 0], 0); }
 }
 function drawBlock(id, m, lv, hand) { const gl = R.gl, q = blockModel(id); for (const [n, o] of [['item', 0], ['itemCut', 2], ['item', 4]]) { if (!q.r[o + 1]) continue; const u = R.use(hand > 1 ? 'i' + n : n); gl.uniformMatrix4fv(u.uM, false, m); if (u.uHand) gl.uniform1f(u.uHand, hand); if (u.uEL) gl.uniform4f(u.uEL, ...lv); if (n === 'itemCut') gl.disable(gl.CULL_FACE); gl.bindVertexArray(q.vao); gl.drawElements(gl.TRIANGLES, q.r[o + 1], gl.UNSIGNED_INT, q.r[o] * 4); gl.enable(gl.CULL_FACE); } }
 function drawHand() {
@@ -2487,7 +2492,7 @@ try { const h = window.claude && window.claude.hot; if (h && h.snapshot) h.snaps
 main();
 
 // ---------------------------------------------------------------- only on the website: hub link, offline copy, lasting saves
-const HUB = 'https://jmitchell238.github.io/arcade-hub/', SITE_VERSION = '0.1.003';
+const HUB = 'https://jmitchell238.github.io/arcade-hub/', SITE_VERSION = '0.1.004';
 function cameFromHub(ref, search, stored) { return stored === '1' || new URLSearchParams(search).get('from') === 'hub' || /^https:\/\/jmitchell238\.github\.io\/arcade-hub\//.test(ref); }
 const FROM_HUB = (() => { const K = 'skyloam:from-hub'; let s = null; try { s = sessionStorage.getItem(K); } catch (e) { } const y = cameFromHub(document.referrer, location.search, s); try { if (y) sessionStorage.setItem(K, '1'); } catch (e) { } return y; })();
 {

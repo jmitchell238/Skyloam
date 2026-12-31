@@ -93,6 +93,12 @@ t('hub: from address', cameFromHub('', '?from=hub', null)); t('hub: from the hub
   t('mouse: no turning by itself after a first refusal', !run(10, false, 0) && !run(10, false, 1)); t('mouse: a push against the side turns a little', run(100, false, 3)); t('mouse: and stops when the mouse is still', !run(800, false, 3)); t('mouse: never while the mouse is held', !run(10, true, 3));
 }
 
+// ---- piles on the ground: how many are shown, and that none hides inside another
+{
+  const e = rd('src/74-entities.js'), c = vm.runInNewContext(e.slice(e.indexOf('const PILE ='), e.indexOf('const inPile =')) + ';({ PILE, pileSize })'); t('piles: 1 to 5 show their true number', [1, 2, 3, 4, 5].every(n => c.pileSize(n) === n)); let up = 1; for (let n = 2; n <= 64; n++) if (c.pileSize(n) < c.pileSize(n - 1) || c.pileSize(n) > c.PILE.length) up = 0; t('piles: more never looks like less', up === 1);
+  t('piles: no two sit inside each other', c.PILE.every((a, i) => c.PILE.every((b, j) => i === j || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > .95)));
+}
+
 // ---- service worker, run against stand-ins for the browser
 const ROOT = 'https://jmitchell238.github.io/Skyloam/';
 class Req { constructor(u, o = {}) { this.url = new URL(u.url || u, ROOT).href; this.method = 'GET'; this.mode = o.mode || 'cors'; } }
