@@ -15,6 +15,8 @@ if (site) {
   shell = shell.replace(cut, '').replace('<style>/*CSS*/', () => own('site/head.html') + '<style>/*CSS*/');
   const sw = own('sw.js'); fs.writeFileSync(path.join(D, 'sw.js'), sw.replace(/const CACHE = '[^']*'/, `const CACHE = 'skyloam-${V}'`));
 }
+// the private page may not save files, so it says so instead of offering a button that does nothing
+else page += "\nBackup.make = async function () { const from = UI.scr; UI.open('backup', { bad: 'This private copy can not save files. Your world is fine. To make backups, play the game at its own address or from the Arcade Hub.' }); UI.ret = from === 'pause' ? 'pause' : 'worlds'; };";
 for (const s of [shared, worker, page]) if (/<\/script/i.test(s)) throw new Error('script end tag in source');
 let html = shell.replace('/*CSS*/', () => rd('style.css')).replace('/*SHARED*/', () => shared).replace('/*WORKER*/', () => worker).replace('/*PAGE*/', () => page);
 const out = site ? path.join(D, 'index.html') : process.argv[2] || path.join(D, 'dist', 'index.html'); fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, html); console.log(out, (html.length / 1024).toFixed(0) + ' KB');
